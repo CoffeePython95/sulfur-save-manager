@@ -68,6 +68,8 @@ internal sealed class SaveMeta
 internal static class SaveCatalog
 {
     private const string MetaSuffix = ".json";
+    private const string MetaDateFormat = "yyyy-MM-dd HH:mm:ss.fff";
+    private const string LegacyMetaDateFormat = "yyyy-MM-dd HH:mm:ss";
     private const int IoRetryCount = 4;
     private const int IoRetryDelayMs = 120;
 
@@ -122,6 +124,7 @@ internal static class SaveCatalog
     {
         switch (environment)
         {
+            // The game's own save selector treats a missing environment as Church.
             case WorldEnvironmentIds.None:
             case WorldEnvironmentIds.ChurchHub: return "Church";
             case WorldEnvironmentIds.Onboarding:
@@ -174,8 +177,21 @@ internal static class SaveCatalog
             name = name.Substring(0, 40);
         }
 
+        string previousName = entry.Name;
         entry.Name = name;
-        SaveMeta(entry, ComputeHash(entry.FilePath));
+        string hash = ComputeHash(entry.FilePath);
+        if (string.IsNullOrEmpty(hash))
+        {
+            SaveMeta existing = LoadMeta(entry.FilePath);
+            hash = existing != null ? existing.hash : null;
+        }
+        if (!SaveMeta(entry, hash))
+        {
+            entry.Name = previousName;
+            error = "Could not write the save metadata.";
+            return false;
+        }
+
         Plugin.Log.LogInfo("Renamed save " + entry.FilePath + " to '" + entry.Name + "'.");
         return true;
     }
@@ -196,20 +212,28 @@ internal static class SaveCatalog
         }
         return false;
     }
+
     internal static List<SaveEntry> GetGameSlots()
     {
         var result = new List<SaveEntry>();
         for (int slot = 1; slot <= SulfurSaveState.MAX_SLOTS; slot++)
         {
-            string path = SulfurSaveState.GetSlotFilePath(slot);
-            if (!File.Exists(path))
+            try
             {
-                continue;
-            }
+                string path = SulfurSaveState.GetSlotFilePath(slot);
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
 
-            SaveEntry entry = BuildEntry(path, SaveKind.GameSlot, slot, null);
-            entry.Name = "Slot " + slot;
-            result.Add(entry);
+                SaveEntry entry = BuildEntry(path, SaveKind.GameSlot, slot, null);
+                entry.Name = "Slot " + slot;
+                result.Add(entry);
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("Could not read game slot " + slot + ": " + ex.Message);
+            }
         }
         result.Sort((a, b) => a.Slot.CompareTo(b.Slot));
         return result;
@@ -279,8 +303,7 @@ internal static class SaveCatalog
             entry.Version = meta.version;
             entry.HardcoreDead = meta.hardcoreDead;
             entry.PromotedFromAuto = meta.promotedFromAuto;
-            if (DateTime.TryParseExact(meta.created, "yyyy-MM-dd HH:mm:ss",
-                    CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime created))
+            if (TryParseCreated(meta.created, out DateTime created))
             {
                 entry.Created = created;
             }
@@ -461,33 +484,40 @@ internal static class SaveCatalog
             return null;
         }
 
-        string name = !string.IsNullOrEmpty(entry.Name) && entry.Name != "Auto Backup"
-            ? entry.Name
-            : "Kept " + entry.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-        SaveEntry promoted = CopySnapshot(entry.FilePath, entry.Slot, SaveKind.Manual, name, data, out error, entry.Created);
-        if (promoted == null)
-        {
-            return null;
-        }
-        promoted.PromotedFromAuto = true;
-        SaveMeta(promoted, ComputeHash(promoted.FilePath));
-
         try
         {
-            File.Delete(entry.FilePath);
-            if (File.Exists(entry.MetaPath))
+            string name = !string.IsNullOrEmpty(entry.Name) && entry.Name != "Auto Backup"
+                ? entry.Name
+                : "Kept " + entry.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            SaveEntry promoted = CopySnapshot(entry.FilePath, entry.Slot, SaveKind.Manual, name,
+                data, out error, entry.Created, promotedFromAuto: true);
+            if (promoted == null)
             {
-                File.Delete(entry.MetaPath);
+                return null;
             }
+            try
+            {
+                File.Delete(entry.FilePath);
+                if (File.Exists(entry.MetaPath))
+                {
+                    File.Delete(entry.MetaPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                // The permanent copy is safe; leaving the auto file behind is harmless.
+                Plugin.Log.LogWarning("Could not remove promoted autosave " + entry.FilePath + ": " + ex.Message);
+            }
+
+            Plugin.Log.LogInfo("Autosave promoted to permanent save: " + promoted.FilePath);
+            return promoted;
         }
         catch (Exception ex)
         {
-            // The permanent copy is safe; leaving the auto file behind is harmless.
-            Plugin.Log.LogWarning("Could not remove promoted autosave " + entry.FilePath + ": " + ex.Message);
+            error = ex.Message;
+            Plugin.Log.LogWarning("Could not promote autosave " + entry.FilePath + ": " + ex);
+            return null;
         }
-
-        Plugin.Log.LogInfo("Autosave promoted to permanent save: " + promoted.FilePath);
-        return promoted;
     }
 
     internal static SaveEntry DemoteToAuto(SaveEntry entry, out string error)
@@ -582,7 +612,9 @@ internal static class SaveCatalog
         try
         {
             string full = Path.GetFullPath(path);
-            string pending = Path.GetFullPath(PendingDir);
+            string pending = Path.GetFullPath(PendingDir)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) +
+                Path.DirectorySeparatorChar;
             if (full.StartsWith(pending, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
             {
                 File.Delete(full);
@@ -610,7 +642,8 @@ internal static class SaveCatalog
     }
 
     private static SaveEntry CopySnapshot(string sourcePath, int slot, SaveKind kind, string name,
-        SulfurSaveState data, out string error, DateTime? created = null, bool trimAuto = true)
+        SulfurSaveState data, out string error, DateTime? created = null, bool trimAuto = true,
+        bool promotedFromAuto = false)
     {
         error = null;
         EnsureFolders();
@@ -632,7 +665,7 @@ internal static class SaveCatalog
             suffix++;
         }
 
-        CopyFile(sourcePath, destination);
+        CopyAtomic(sourcePath, destination);
         var entry = new SaveEntry
         {
             Kind = kind,
@@ -641,7 +674,8 @@ internal static class SaveCatalog
             MetaPath = destination + MetaSuffix,
             Name = name,
             Created = stamp,
-            Size = new FileInfo(destination).Length
+            Size = new FileInfo(destination).Length,
+            PromotedFromAuto = promotedFromAuto
         };
         ApplyData(entry, data);
         SaveMeta(entry, ComputeHash(destination));
@@ -896,6 +930,14 @@ internal static class SaveCatalog
         entry.Error = null;
     }
 
+    private static bool TryParseCreated(string value, out DateTime created)
+    {
+        return DateTime.TryParseExact(value, MetaDateFormat, CultureInfo.InvariantCulture,
+                   DateTimeStyles.None, out created) ||
+               DateTime.TryParseExact(value, LegacyMetaDateFormat, CultureInfo.InvariantCulture,
+                   DateTimeStyles.None, out created);
+    }
+
     internal static SaveMeta LoadMeta(string savePath)
     {
         try
@@ -914,8 +956,9 @@ internal static class SaveCatalog
         }
     }
 
-    internal static void SaveMeta(SaveEntry entry, string hash)
+    internal static bool SaveMeta(SaveEntry entry, string hash)
     {
+        string temp = entry.MetaPath + ".tmp";
         try
         {
             var meta = new SaveMeta
@@ -923,7 +966,7 @@ internal static class SaveCatalog
                 name = entry.Name,
                 slot = entry.Slot,
                 kind = entry.Kind.ToString(),
-                created = entry.Created.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                created = entry.Created.ToString(MetaDateFormat, CultureInfo.InvariantCulture),
                 size = entry.Size,
                 gameTick = entry.GameTick,
                 playTime = entry.PlayTime,
@@ -933,11 +976,28 @@ internal static class SaveCatalog
                 promotedFromAuto = entry.PromotedFromAuto,
                 hash = hash
             };
-            File.WriteAllText(entry.MetaPath, JsonUtility.ToJson(meta, true), Encoding.UTF8);
+            File.WriteAllText(temp, JsonUtility.ToJson(meta, true), Encoding.UTF8);
+            if (File.Exists(entry.MetaPath))
+            {
+                File.Replace(temp, entry.MetaPath, null);
+            }
+            else
+            {
+                File.Move(temp, entry.MetaPath);
+            }
+            return true;
         }
         catch (Exception ex)
         {
             Plugin.Log.LogWarning("Could not write save metadata " + entry.MetaPath + ": " + ex.Message);
+            return false;
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                try { File.Delete(temp); } catch { }
+            }
         }
     }
 
@@ -963,9 +1023,9 @@ internal static class SaveCatalog
     internal static void CopyAtomic(string source, string destination)
     {
         string temp = destination + ".sm.tmp";
-        CopyFile(source, temp);
         try
         {
+            CopyFile(source, temp);
             if (File.Exists(destination))
             {
                 File.Replace(temp, destination, null);

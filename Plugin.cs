@@ -14,7 +14,6 @@ public sealed class Plugin : BaseUnityPlugin
     public const string Name = "Sulfur Save Manager";
     public const string Version = "1.0.0";
 
-    internal static Plugin Instance { get; private set; }
     internal static ManualLogSource Log { get; private set; }
 
     internal static ConfigEntry<bool> Enabled;
@@ -28,7 +27,6 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void Awake()
     {
-        Instance = this;
         Log = Logger;
 
         Enabled = Config.Bind("General", "Enabled", true, "Enable the save manager.");

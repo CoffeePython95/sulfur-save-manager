@@ -24,7 +24,6 @@ internal sealed class SaveManagerUI
     private readonly SaveManagerController controller;
     private readonly List<GameObject> rows = new List<GameObject>();
     private GameObject root;
-    private RectTransform panel;
     private TMP_InputField nameInput;
     private TextMeshProUGUI statusText;
     private TextMeshProUGUI infoText;
@@ -32,6 +31,8 @@ internal sealed class SaveManagerUI
     private RectTransform listContent;
     private ScrollRect scroll;
     private TMP_FontAsset font;
+    private TMP_InputField activeNameInput;
+    private int escapeHandledFrame = -1;
     private int expandedSlot = -1;
     private bool built;
 
@@ -40,17 +41,17 @@ internal sealed class SaveManagerUI
         this.controller = controller;
     }
 
-    internal bool IsVisible => root != null && root.activeSelf;
-    internal bool IsBuilt => built;
+    internal bool IsEditingName => activeNameInput != null && activeNameInput.isFocused;
+    internal bool ShouldIgnoreEscape => IsEditingName || Time.frameCount == escapeHandledFrame;
 
-    internal void Open(bool focusCurrentSlot)
+    internal bool Open(bool focusCurrentSlot)
     {
         try
         {
             EnsureBuilt();
             if (root == null)
             {
-                return;
+                return false;
             }
 
             root.SetActive(true);
@@ -71,19 +72,23 @@ internal sealed class SaveManagerUI
                 scroll.verticalNormalizedPosition = 1f;
             }
             SetStatus("Expand a slot to see its manual saves and automatic backups.", false);
+            return true;
         }
         catch (Exception ex)
         {
             Plugin.Log.LogError("Could not open the save manager UI: " + ex);
-            if (root != null)
-            {
-                root.SetActive(false);
-            }
+            Destroy();
+            return false;
         }
     }
 
     internal void Close()
     {
+        if (activeNameInput != null)
+        {
+            activeNameInput.DeactivateInputField();
+            activeNameInput = null;
+        }
         SetTextCursor(false);
         if (root != null)
         {
@@ -93,14 +98,19 @@ internal sealed class SaveManagerUI
 
     internal void Destroy()
     {
+        if (activeNameInput != null)
+        {
+            activeNameInput.DeactivateInputField();
+            activeNameInput = null;
+        }
         SetTextCursor(false);
         if (root != null)
         {
             UnityEngine.Object.Destroy(root);
         }
         root = null;
-        panel = null;
         nameInput = null;
+        activeNameInput = null;
         statusText = null;
         infoText = null;
         footerText = null;
@@ -119,11 +129,22 @@ internal sealed class SaveManagerUI
             return;
         }
 
+        if (activeNameInput != null)
+        {
+            activeNameInput.DeactivateInputField();
+            activeNameInput = null;
+        }
+        SetTextCursor(false);
+
         SaveCatalog.EnsureFolders();
         foreach (GameObject row in rows)
         {
             if (row != null)
             {
+                // Detach first so the layout group does not include rows that
+                // are waiting for the end-of-frame Destroy.
+                row.SetActive(false);
+                row.transform.SetParent(null, false);
                 UnityEngine.Object.Destroy(row);
             }
         }
@@ -255,8 +276,13 @@ internal sealed class SaveManagerUI
         {
             return;
         }
+        if (root != null)
+        {
+            // A previous build failed partway through.
+            UnityEngine.Object.Destroy(root);
+            root = null;
+        }
 
-        built = true;
         font = TMP_Settings.defaultFontAsset;
         if (font == null)
         {
@@ -294,8 +320,8 @@ internal sealed class SaveManagerUI
         backdropImage.color = new Color(0f, 0f, 0f, 0.70f);
         backdropImage.raycastTarget = true;
 
-        panel = CreateRect(root.transform, "Panel", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1200f, 800f));
+        RectTransform panel = CreateRect(root.transform, "Panel", new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1200f, 800f));
         Image panelImage = panel.gameObject.AddComponent<Image>();
         panelImage.color = Panel;
         Outline outline = panel.gameObject.AddComponent<Outline>();
@@ -387,6 +413,7 @@ internal sealed class SaveManagerUI
         footerText.overflowMode = TextOverflowModes.Overflow;
 
         root.SetActive(false);
+        built = true;
     }
 
     private void AddEmptyRow(string message)
@@ -403,7 +430,6 @@ internal sealed class SaveManagerUI
 
     private void AddSlotHeaderRow(int slot, SaveEntry gameSlot, List<SaveEntry> manuals, List<SaveEntry> autos)
     {
-        int index = rows.Count;
         RectTransform row = CreateRect(listContent, "Slot_" + slot, new Vector2(0f, 1f), new Vector2(1f, 1f),
             new Vector2(0.5f, 1f), Vector2.zero, Vector2.zero);
         LayoutElement element = row.gameObject.AddComponent<LayoutElement>();
@@ -412,7 +438,7 @@ internal sealed class SaveManagerUI
         element.flexibleWidth = 1f;
 
         Image background = row.gameObject.AddComponent<Image>();
-        background.color = index % 2 == 0 ? PanelLight : new Color(0.12f, 0.12f, 0.14f, 1f);
+        background.color = slot % 2 == 0 ? PanelLight : new Color(0.12f, 0.12f, 0.14f, 1f);
         background.raycastTarget = true;
 
         Button rowButton = row.gameObject.AddComponent<Button>();
@@ -481,7 +507,7 @@ internal sealed class SaveManagerUI
         element.preferredHeight = 46f;
         TextMeshProUGUI text = CreateText(row, "Text", "No manual or automatic saves for this slot yet.",
             16f, TextAlignmentOptions.Left, Muted);
-        SetRect(text.rectTransform, 44f, 12f, 900f, 22f);
+        SetRect(text.rectTransform, 52f, 12f, 900f, 22f);
         rows.Add(row.gameObject);
     }
 
@@ -503,8 +529,8 @@ internal sealed class SaveManagerUI
         background.color = index % 2 == 0 ? Row : RowAlt;
         background.raycastTarget = false;
 
-        // Thin left indicator: muted for automatic, gold for permanent. On an
-        // automatic save the whole narrow strip is clickable to keep it.
+        // Left keep control: a white block for automatic saves and a thin gold
+        // pressed-in strip for permanent saves.
         bool isAuto = entry.Kind == SaveKind.Auto;
         if (isAuto)
         {
@@ -659,10 +685,37 @@ internal sealed class SaveManagerUI
             SetTextCursor(hover);
         };
 
-        input.onEndEdit.AddListener(delegate(string _) { commit(); setHover(input.isFocused); });
+        input.onEndEdit.AddListener(delegate(string _)
+        {
+            if (input.wasCanceled)
+            {
+                // TMP restores the old text and drops focus, but keeps the
+                // object selected. Keep the window open for this frame even
+                // if the controller observes Escape after TMP has handled it.
+                escapeHandledFrame = Time.frameCount;
+                if (activeNameInput == input)
+                {
+                    activeNameInput = null;
+                }
+            }
+            commit();
+            setHover(input.isFocused);
+        });
         input.onSubmit.AddListener(delegate(string _) { commit(); });
-        input.onSelect.AddListener(delegate(string _) { setHover(true); });
-        input.onDeselect.AddListener(delegate(string _) { commit(); setHover(false); });
+        input.onSelect.AddListener(delegate(string _)
+        {
+            activeNameInput = input;
+            setHover(true);
+        });
+        input.onDeselect.AddListener(delegate(string _)
+        {
+            if (activeNameInput == input)
+            {
+                activeNameInput = null;
+            }
+            commit();
+            setHover(false);
+        });
 
         EventTrigger hoverTrigger = rect.gameObject.AddComponent<EventTrigger>();
         EventTrigger.Entry enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
@@ -737,14 +790,6 @@ internal sealed class SaveManagerUI
         input.placeholder = placeholder;
         input.pointSize = 19f;
         return input;
-    }
-
-    private Button MakeButton(RectTransform parent, string name, string label, float x, float y,
-        float w, float h, Action onClick, Color background, float fontSize = 17f, Color? textColor = null)
-    {
-        RectTransform rect = CreateRect(parent, name, new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(0f, 1f), new Vector2(x, -y), new Vector2(w, h));
-        return MakeButtonOnRect(rect, label, onClick, background, fontSize, textColor);
     }
 
     private Button MakeButton(Transform parent, string name, string label, float x, float y,

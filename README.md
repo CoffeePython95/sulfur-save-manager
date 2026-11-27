@@ -56,9 +56,9 @@ From this repository you can build and install with:
   saves are unlimited. New manual and automatic saves are named after the
   current location when the game exposes one (for example Church or Caves).
 - Hover a save name to make it an editable white field, then click and type
-  directly. The new name is stored when you click away or press Enter; there is
-  no separate rename/confirm button. Game-slot rows keep the game's own
-  location-based naming.
+  directly. The new name is stored when you click away or press Enter, and
+  `Esc` cancels the edit; there is no separate rename/confirm button. Game-slot
+  rows keep the game's own location-based naming.
 - Automatic backups have a wide white keep button on the left. Its check
   symbol appears only while hovering; click it to keep the backup permanently.
 - Pressed-in states are thin non-interactive strips: a thin gold strip means
@@ -78,7 +78,7 @@ From this repository you can build and install with:
   the selected file is staged before that, so trimming auto backups cannot
   invalidate the load.
 
-`Esc` closes the window. The config file is
+`Esc` closes the window when no save name is being edited. The config file is
 `BepInEx\config\sulfur.save_manager.cfg`.
 
 ## Where files are stored

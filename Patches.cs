@@ -49,6 +49,11 @@ internal static class EscapeClosePatch
         {
             return true;
         }
+        if (controller.ShouldIgnoreEscape)
+        {
+            // Let the focused TMP input handle Escape.
+            return false;
+        }
 
         controller.Close();
         return false;

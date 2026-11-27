@@ -12,6 +12,8 @@ namespace SulfurSaveManager;
 
 internal sealed class SaveManagerController : MonoBehaviour
 {
+    private const float PendingLoadTimeout = 30f;
+
     internal static SaveManagerController Instance { get; private set; }
 
     private sealed class PendingLoad
@@ -28,6 +30,7 @@ internal sealed class SaveManagerController : MonoBehaviour
     private Key toggleKey = Key.F8;
     private bool toggleKeyParsed;
     private PendingLoad pending;
+    private float pendingStartedAt;
     private float nextPendingRetry;
     private bool subscribed;
     private GameObject loadingOverlay;
@@ -36,6 +39,7 @@ internal sealed class SaveManagerController : MonoBehaviour
     private float overlayShownAt;
 
     internal bool IsOpen => open;
+    internal bool ShouldIgnoreEscape => ui != null && ui.ShouldIgnoreEscape;
 
     private void Awake()
     {
@@ -59,6 +63,11 @@ internal sealed class SaveManagerController : MonoBehaviour
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
             subscribed = false;
+        }
+        if (ui != null)
+        {
+            ui.Destroy();
+            ui = null;
         }
         if (loadingOverlay != null)
         {
@@ -129,12 +138,16 @@ internal sealed class SaveManagerController : MonoBehaviour
         {
             return;
         }
+        if (ShouldIgnoreEscape)
+        {
+            return;
+        }
         Close();
     }
 
     internal void Open(bool focusCurrentSlot)
     {
-        if (open)
+        if (open || pending != null || overlayActive)
         {
             return;
         }
@@ -166,8 +179,22 @@ internal sealed class SaveManagerController : MonoBehaviour
             Cursor.lockState = CursorLockMode.None;
         }
 
+        bool opened = ui.Open(focusCurrentSlot);
+        if (!opened)
+        {
+            open = false;
+            if (pausedByUs)
+            {
+                pausedByUs = false;
+                if (GameManager.Instance != null)
+                {
+                    GameManager.Instance.ResumeGame();
+                }
+            }
+            return;
+        }
+
         open = true;
-        ui.Open(focusCurrentSlot);
         Plugin.Log.LogInfo("Save manager opened.");
     }
 
@@ -282,6 +309,7 @@ internal sealed class SaveManagerController : MonoBehaviour
                 SourcePath = staged,
                 Name = entry.Name
             };
+            pendingStartedAt = Time.realtimeSinceStartup;
             nextPendingRetry = Time.unscaledTime + 0.75f;
             CloseWindowOnly();
             if (GameManager.Instance != null)
@@ -323,6 +351,7 @@ internal sealed class SaveManagerController : MonoBehaviour
                 SourcePath = null,
                 Name = entry.Name
             };
+            pendingStartedAt = Time.realtimeSinceStartup;
             nextPendingRetry = Time.unscaledTime + 0.5f;
             CloseWindowOnly();
             if (ui != null)
@@ -394,7 +423,39 @@ internal sealed class SaveManagerController : MonoBehaviour
 
     private void HandlePendingLoad()
     {
-        if (pending == null || Time.unscaledTime < nextPendingRetry)
+        if (pending == null)
+        {
+            return;
+        }
+
+        if (Time.realtimeSinceStartup - pendingStartedAt > PendingLoadTimeout)
+        {
+            PendingLoad abandoned = pending;
+            pending = null;
+            HideLoadingOverlay();
+            SaveCatalog.DeleteStaged(abandoned.SourcePath);
+            Plugin.Log.LogWarning("Queued load of slot " + abandoned.TargetSlot + " timed out.");
+            Notify("The save load timed out. Please try again.");
+            if (IsInGame() && pausedByUs)
+            {
+                pausedByUs = false;
+                if (GameManager.Instance != null)
+                {
+                    GameManager.Instance.ResumeGame();
+                }
+            }
+            if (SceneManager.GetActiveScene().name == "MainMenu")
+            {
+                Open(false);
+                if (ui != null)
+                {
+                    ui.SetStatus("The save load timed out. Please try again.", true);
+                }
+            }
+            return;
+        }
+
+        if (Time.unscaledTime < nextPendingRetry)
         {
             return;
         }
@@ -527,7 +588,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         if (scene.name == "MainMenu")
         {
             nextPendingRetry = Time.unscaledTime + 0.2f;
-            Plugin.Log.LogInfo("Main menu loaded; save manager ready (F8).");
+            Plugin.Log.LogInfo("Main menu loaded; save manager ready.");
         }
         else if (scene.name == "GameScene" && overlayActive)
         {
