@@ -444,17 +444,24 @@ internal static class SaveCatalog
         }
     }
 
-    internal static SaveEntry CreateAuto(string sourcePath, int slot, SulfurSaveState data, out string error)
+    internal static SaveEntry CreateAuto(string sourcePath, int slot, SulfurSaveState data,
+        out string error, string name = null)
     {
         error = null;
         try
         {
-            string location = CurrentLocationName();
-            if (string.IsNullOrEmpty(location))
+            if (string.IsNullOrEmpty(name))
             {
-                location = LocationName(data.RESUME_ENVIRONMENT);
+                name = CurrentLocationName();
+                if (string.IsNullOrEmpty(name))
+                {
+                    name = LocationName(data.RESUME_ENVIRONMENT);
+                }
             }
-            string name = string.IsNullOrEmpty(location) ? "Auto Backup" : location;
+            if (string.IsNullOrEmpty(name))
+            {
+                name = "Auto Backup";
+            }
             return CopySnapshot(sourcePath, slot, SaveKind.Auto, name, data, out error);
         }
         catch (Exception ex)
@@ -813,10 +820,31 @@ internal static class SaveCatalog
         {
             if (File.Exists(target) && !PathsEqual(target, entry.FilePath))
             {
-                // Keep the file that is being replaced.
+                // Keep the file that is being replaced unless the catalog
+                // already holds this exact content.
                 if (TryReadSave(target, out SulfurSaveState oldData, out _))
                 {
-                    CreateAuto(target, targetSlot, oldData, out _);
+                    string targetHash = ComputeHash(target);
+                    string sourceHash = ComputeHash(entry.FilePath);
+                    bool alreadyStored = !string.IsNullOrEmpty(targetHash) &&
+                        (string.Equals(targetHash, sourceHash, StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(targetHash, LatestAutoHash(targetSlot), StringComparison.OrdinalIgnoreCase));
+                    if (alreadyStored)
+                    {
+                        Plugin.Log.LogDebug("Skipping duplicate backup of slot " + targetSlot +
+                                            " before loading " + entry.Name + ".");
+                    }
+                    else
+                    {
+                        string backupName = LocationName(oldData.RESUME_ENVIRONMENT);
+                        if (string.IsNullOrEmpty(backupName))
+                        {
+                            backupName = "Auto Backup";
+                        }
+                        CreateAuto(target, targetSlot, oldData, out _, backupName);
+                        Plugin.Log.LogDebug("Backed up slot " + targetSlot +
+                                            " before loading " + entry.Name + ".");
+                    }
                 }
             }
 
