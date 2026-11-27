@@ -106,6 +106,13 @@ internal static class SaveCatalog
         {
             return LocationName(SulfurSaveState.active.RESUME_ENVIRONMENT);
         }
+
+        int slot = CurrentSlotOrLast();
+        string path = SulfurSaveState.GetSlotFilePath(slot);
+        if (TryReadSave(path, out SulfurSaveState data, out _))
+        {
+            return LocationName(data.RESUME_ENVIRONMENT);
+        }
         return null;
     }
 
