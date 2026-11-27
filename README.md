@@ -6,9 +6,11 @@ backups and safe loading.
 ## Features
 
 - **Manual saves** - snapshot the current run at any time, with your own name.
-- **Automatic backups** - whenever the game writes the active save, one copy is
-  stored in the mod's backup folder. They are not created on a timer. Old
-  backups are trimmed to 25 in total; permanent saves are unlimited.
+- **Automatic backups** - when the game writes the active save, a copy is
+  stored in the mod's backup folder. Snapshots of the same slot are limited to
+  one every 5 minutes by default, because the game saves frequently during
+  normal play. Old backups are trimmed to 25 in total; permanent saves are
+  unlimited.
 - **Load from the menu** - a new **Load Game** entry on the main menu opens the
   save manager without starting a new run.
 - **Load from the pause menu** - a **Save Manager** button is added to the pause
@@ -107,6 +109,7 @@ Mod files:
 | General | ToggleKey | F8 | Key that opens the window. |
 | General | Notify | true | Show small in-game save notifications. |
 | AutoBackup | Enabled | true | Snapshot the save when the game writes it. |
+| AutoBackup | MinIntervalMinutes | 5 | Minimum minutes between snapshots of the same slot (0 = every game save). |
 | AutoBackup | MaxAuto | 25 | Automatic snapshots kept in total (0 = unlimited). |
 | QuitToMenu | PreserveRun | true | Keep the run/inventory when quitting to the menu. |
 

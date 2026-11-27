@@ -8,6 +8,8 @@ namespace SulfurSaveManager;
 
 internal sealed class AutoBackupService
 {
+    private const float DebounceSeconds = 2f;
+
     private readonly Dictionary<int, float> pending = new Dictionary<int, float>();
     private bool initialized;
 
@@ -71,6 +73,13 @@ internal sealed class AutoBackupService
 
         foreach (int slot in ready)
         {
+            float wait = ThrottleWaitSeconds(slot);
+            if (wait > 0f)
+            {
+                pending[slot] = Time.unscaledTime + wait;
+                continue;
+            }
+
             pending.Remove(slot);
             BackupNow(slot);
         }
@@ -84,9 +93,38 @@ internal sealed class AutoBackupService
         }
 
         // The game has just written the file. Wait for the burst of writes
-        // around a transition to finish, then take one snapshot. Repeated
-        // writes within this window are coalesced.
-        pending[slot] = Time.unscaledTime + 2f;
+        // around a transition to finish, then take one snapshot. The earliest
+        // valid time wins so a continuous stream of writes cannot starve it.
+        float now = Time.unscaledTime;
+        float due = now + DebounceSeconds;
+        float wait = ThrottleWaitSeconds(slot);
+        if (wait > 0f)
+        {
+            due = Math.Max(due, now + wait);
+        }
+        if (!pending.TryGetValue(slot, out float existing) || existing > due)
+        {
+            pending[slot] = due;
+        }
+    }
+
+    private static float ThrottleWaitSeconds(int slot)
+    {
+        int minutes = Plugin.AutoBackupMinInterval != null ? Plugin.AutoBackupMinInterval.Value : 5;
+        if (minutes <= 0)
+        {
+            return 0f;
+        }
+
+        DateTime? last = SaveCatalog.LatestAutoRecordTimeUtc(slot);
+        if (last == null)
+        {
+            return 0f;
+        }
+
+        double elapsed = (DateTime.UtcNow - last.Value).TotalSeconds;
+        double wait = minutes * 60.0 - Math.Max(0.0, elapsed);
+        return wait > 0.0 ? (float)wait : 0f;
     }
 
     internal bool BackupNow(int slot)

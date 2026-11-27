@@ -20,6 +20,7 @@ public sealed class Plugin : BaseUnityPlugin
     internal static ConfigEntry<string> ToggleKey;
     internal static ConfigEntry<bool> Notify;
     internal static ConfigEntry<bool> AutoBackupEnabled;
+    internal static ConfigEntry<int> AutoBackupMinInterval;
     internal static ConfigEntry<int> AutoBackupMax;
     internal static ConfigEntry<bool> PreserveOnQuit;
 
@@ -34,7 +35,10 @@ public sealed class Plugin : BaseUnityPlugin
         Notify = Config.Bind("General", "Notify", true, "Show a small in-game notification after manual saves and restores.");
         PreserveOnQuit = Config.Bind("QuitToMenu", "PreserveRun", true, "Quitting to the main menu from the pause menu keeps the run and saves the current inventory instead of applying death consequences.");
 
-        AutoBackupEnabled = Config.Bind("AutoBackup", "Enabled", true, "Snapshot the active save whenever the game writes it.");
+        AutoBackupEnabled = Config.Bind("AutoBackup", "Enabled", true, "Snapshot the active save when the game writes it.");
+        AutoBackupMinInterval = Config.Bind("AutoBackup", "MinIntervalMinutes", 5,
+            new ConfigDescription("Minimum minutes between automatic snapshots of the same slot. 0 snapshots every game save.",
+                new AcceptableValueRange<int>(0, 1440)));
         AutoBackupMax = Config.Bind("AutoBackup", "MaxAuto", 25, new ConfigDescription("How many automatic snapshots to keep in total. 0 keeps all.", new AcceptableValueRange<int>(0, 500)));
 
         if (!Enabled.Value)

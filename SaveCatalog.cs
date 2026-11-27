@@ -673,6 +673,15 @@ internal static class SaveCatalog
         }
 
         CopyAtomic(sourcePath, destination);
+        try
+        {
+            // File.Copy keeps the source timestamp. Give the snapshot its own
+            // time so listings and fallbacks without metadata stay correct.
+            File.SetLastWriteTimeUtc(destination, stamp.ToUniversalTime());
+        }
+        catch
+        {
+        }
         var entry = new SaveEntry
         {
             Kind = kind,
@@ -769,6 +778,36 @@ internal static class SaveCatalog
         catch
         {
             return false;
+        }
+    }
+
+    internal static DateTime? LatestAutoRecordTimeUtc(int slot)
+    {
+        try
+        {
+            DateTime? latest = null;
+            foreach (string path in Directory.GetFiles(AutoDir, "auto_slot" + slot + "_*.sss"))
+            {
+                string meta = path + MetaSuffix;
+                DateTime stamp;
+                try
+                {
+                    stamp = File.Exists(meta) ? File.GetLastWriteTimeUtc(meta) : File.GetLastWriteTimeUtc(path);
+                }
+                catch
+                {
+                    continue;
+                }
+                if (latest == null || stamp > latest.Value)
+                {
+                    latest = stamp;
+                }
+            }
+            return latest;
+        }
+        catch
+        {
+            return null;
         }
     }
 

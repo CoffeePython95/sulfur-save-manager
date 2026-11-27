@@ -212,8 +212,12 @@ internal sealed class SaveManagerUI
             }
         }
 
+        int interval = Plugin.AutoBackupMinInterval.Value;
+        string cadence = interval > 0
+            ? "at most every " + interval + " min"
+            : "one per game save";
         infoText.text = "Autosave: " + (Plugin.AutoBackupEnabled.Value ? "ON" : "OFF") +
-                        "  -  one backup when the game saves" +
+                        "  -  " + cadence +
                         "  -  " + (Plugin.AutoBackupMax.Value == 0 ? "all" : Plugin.AutoBackupMax.Value.ToString()) +
                         " auto total  -  unlimited permanent  -  " + manual.Count + " permanent, " + auto.Count + " auto";
         footerText.text = "Save folder: " + SaveCatalog.RootDir;
