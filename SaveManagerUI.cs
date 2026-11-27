@@ -503,14 +503,16 @@ internal sealed class SaveManagerUI
         // Thin left indicator: muted for automatic, gold for permanent. On an
         // automatic save the whole narrow strip is clickable to keep it.
         RectTransform marker = CreateRect(row, "Marker", new Vector2(0f, 0f), new Vector2(0f, 1f),
-            new Vector2(0f, 0.5f), new Vector2(18f, 0f), new Vector2(18f, -16f));
+            new Vector2(0f, 0.5f), new Vector2(8f, 0f), new Vector2(36f, -12f));
         Image markerHit = marker.gameObject.AddComponent<Image>();
         markerHit.color = Color.clear;
         markerHit.raycastTarget = entry.Kind == SaveKind.Auto;
         RectTransform markerLine = CreateRect(marker, "Line", new Vector2(0f, 0f), new Vector2(0f, 1f),
-            new Vector2(0f, 0.5f), new Vector2(7f, 0f), new Vector2(4f, 0f));
+            new Vector2(0f, 0.5f), new Vector2(12f, 0f), new Vector2(6f, 0f));
         Image markerLineImage = markerLine.gameObject.AddComponent<Image>();
-        markerLineImage.color = entry.Kind == SaveKind.Auto ? Muted : Accent;
+        markerLineImage.color = entry.Kind == SaveKind.Auto
+            ? new Color(0.78f, 0.78f, 0.78f, 1f)
+            : Accent;
         markerLineImage.raycastTarget = false;
         if (entry.Kind == SaveKind.Auto)
         {
