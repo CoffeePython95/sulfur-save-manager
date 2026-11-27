@@ -337,6 +337,27 @@ internal sealed class SaveManagerController : MonoBehaviour
         return SaveCatalog.RenameEntry(entry, newName, out error);
     }
 
+    internal void DemoteSave(SaveEntry entry)
+    {
+        SaveEntry demoted = SaveCatalog.DemoteToAuto(entry, out string error);
+        if (demoted != null)
+        {
+            Notify("Save returned to automatic backups: " + demoted.Name);
+            if (ui != null)
+            {
+                ui.SetStatus("Returned '" + demoted.Name + "' to automatic backups.", false);
+                ui.Refresh();
+            }
+            return;
+        }
+
+        if (ui != null)
+        {
+            ui.SetStatus(error ?? "Could not make the save automatic again.", true);
+            ui.Refresh();
+        }
+    }
+
     internal void PromoteSave(SaveEntry entry)
     {
         SaveEntry promoted = SaveCatalog.PromoteAuto(entry, out string error);

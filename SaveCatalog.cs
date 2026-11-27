@@ -30,6 +30,7 @@ internal sealed class SaveEntry
     public SulfurSave.Difficulty Difficulty;
     public int Version;
     public bool HardcoreDead;
+    public bool PromotedFromAuto;
     public bool Valid = true;
     public string Error;
 
@@ -60,6 +61,7 @@ internal sealed class SaveMeta
     public int difficulty;
     public int version;
     public bool hardcoreDead;
+    public bool promotedFromAuto;
     public string hash;
 }
 
@@ -276,6 +278,7 @@ internal static class SaveCatalog
             entry.Difficulty = (SulfurSave.Difficulty)meta.difficulty;
             entry.Version = meta.version;
             entry.HardcoreDead = meta.hardcoreDead;
+            entry.PromotedFromAuto = meta.promotedFromAuto;
             if (DateTime.TryParseExact(meta.created, "yyyy-MM-dd HH:mm:ss",
                     CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime created))
             {
@@ -466,6 +469,8 @@ internal static class SaveCatalog
         {
             return null;
         }
+        promoted.PromotedFromAuto = true;
+        SaveMeta(promoted, ComputeHash(promoted.FilePath));
 
         try
         {
@@ -483,6 +488,58 @@ internal static class SaveCatalog
 
         Plugin.Log.LogInfo("Autosave promoted to permanent save: " + promoted.FilePath);
         return promoted;
+    }
+
+    internal static SaveEntry DemoteToAuto(SaveEntry entry, out string error)
+    {
+        error = null;
+        if (entry == null || entry.Kind != SaveKind.Manual || !entry.PromotedFromAuto)
+        {
+            error = "Only a save promoted from an automatic backup can be made automatic again.";
+            return null;
+        }
+        if (!File.Exists(entry.FilePath))
+        {
+            error = "This save is no longer present.";
+            return null;
+        }
+        if (!TryReadSave(entry.FilePath, out SulfurSaveState data, out string reason))
+        {
+            error = "This save is damaged: " + reason;
+            return null;
+        }
+
+        try
+        {
+            SaveEntry demoted = CopySnapshot(entry.FilePath, entry.Slot, SaveKind.Auto, entry.Name,
+                data, out error, DateTime.Now);
+            if (demoted == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                File.Delete(entry.FilePath);
+                if (File.Exists(entry.MetaPath))
+                {
+                    File.Delete(entry.MetaPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("Could not remove demoted permanent save " + entry.FilePath + ": " + ex.Message);
+            }
+
+            Plugin.Log.LogInfo("Permanent save demoted to automatic backup: " + demoted.FilePath);
+            return demoted;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            Plugin.Log.LogWarning("Could not demote save " + entry.FilePath + ": " + ex);
+            return null;
+        }
     }
 
     internal static string StageSnapshot(SaveEntry entry, out string error)
@@ -864,6 +921,7 @@ internal static class SaveCatalog
                 difficulty = (int)entry.Difficulty,
                 version = entry.Version,
                 hardcoreDead = entry.HardcoreDead,
+                promotedFromAuto = entry.PromotedFromAuto,
                 hash = hash
             };
             File.WriteAllText(entry.MetaPath, JsonUtility.ToJson(meta, true), Encoding.UTF8);

@@ -441,10 +441,10 @@ internal sealed class SaveManagerUI
         if (gameSlot != null)
         {
             Button load = MakeButton(row, "LoadSlot", gameSlot.Valid ? "LOAD" : "INVALID",
-                -8f, 18f, 120f, 42f, delegate { controller.LoadSave(gameSlot); },
+                -60f, 18f, 120f, 42f, delegate { controller.LoadSave(gameSlot); },
                 gameSlot.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f),
                 17f, gameSlot.Valid ? Text : Muted);
-            AnchorRight(load.GetComponent<RectTransform>(), -8f, 0f, 120f, 42f);
+            AnchorRight(load.GetComponent<RectTransform>(), -60f, 0f, 120f, 42f);
             load.interactable = gameSlot.Valid;
         }
 
@@ -494,31 +494,41 @@ internal sealed class SaveManagerUI
 
         RectTransform backgroundRect = CreateRect(row, "Background", Vector2.zero, Vector2.one,
             new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-        backgroundRect.offsetMin = new Vector2(28f, 0f);
-        backgroundRect.offsetMax = Vector2.zero;
+        backgroundRect.offsetMin = new Vector2(52f, 0f);
+        backgroundRect.offsetMax = new Vector2(-52f, 0f);
         Image background = backgroundRect.gameObject.AddComponent<Image>();
         background.color = index % 2 == 0 ? Row : RowAlt;
         background.raycastTarget = false;
 
         // Thin left indicator: muted for automatic, gold for permanent. On an
         // automatic save the whole narrow strip is clickable to keep it.
-        RectTransform marker = CreateRect(row, "Marker", new Vector2(0f, 0f), new Vector2(0f, 1f),
-            new Vector2(0f, 0.5f), new Vector2(8f, 0f), new Vector2(36f, -12f));
-        Image markerHit = marker.gameObject.AddComponent<Image>();
-        markerHit.color = Color.clear;
-        markerHit.raycastTarget = entry.Kind == SaveKind.Auto;
-        RectTransform markerLine = CreateRect(marker, "Line", new Vector2(0f, 0f), new Vector2(0f, 1f),
-            new Vector2(0f, 0.5f), new Vector2(12f, 0f), new Vector2(6f, 0f));
-        Image markerLineImage = markerLine.gameObject.AddComponent<Image>();
-        markerLineImage.color = entry.Kind == SaveKind.Auto
-            ? new Color(0.78f, 0.78f, 0.78f, 1f)
-            : Accent;
-        markerLineImage.raycastTarget = false;
-        if (entry.Kind == SaveKind.Auto)
+        bool isAuto = entry.Kind == SaveKind.Auto;
+        if (isAuto)
         {
-            Button keep = marker.gameObject.AddComponent<Button>();
-            keep.targetGraphic = markerHit;
-            keep.onClick.AddListener(delegate { controller.PromoteSave(entry); });
+            MakeButton(row, "KeepMark", "OK", 4f, 16f, 44f, 34f,
+                delegate { controller.PromoteSave(entry); },
+                new Color(0.85f, 0.85f, 0.85f, 1f), 13f, Background);
+        }
+        else
+        {
+            MakeButton(row, "KeepMark", "OK", 16f, 16f, 32f, 34f,
+                delegate { SetStatus("This save is already permanent.", false); },
+                Accent, 13f, Background);
+
+            Button remove = MakeButton(row, "RemoveMark", "X", -4f, 16f, 40f, 34f,
+                delegate
+                {
+                    if (entry.PromotedFromAuto)
+                    {
+                        controller.DemoteSave(entry);
+                    }
+                    else
+                    {
+                        controller.DeleteSave(entry);
+                    }
+                },
+                new Color(0.62f, 0.12f, 0.12f, 1f), 18f, Text);
+            AnchorRight(remove.GetComponent<RectTransform>(), -4f, 0f, 40f, 34f);
         }
 
         MakeInlineNameInput(row, entry);
@@ -534,11 +544,10 @@ internal sealed class SaveManagerUI
 
         TextMeshProUGUI infoLabel = CreateText(row, "Info", info, 14f, TextAlignmentOptions.Left,
             entry.Valid ? Muted : Danger);
-        SetRect(infoLabel.rectTransform, 44f, 34f, 600f, 22f);
+        SetRect(infoLabel.rectTransform, 60f, 34f, 600f, 22f);
         infoLabel.overflowMode = TextOverflowModes.Ellipsis;
 
-        bool hasDelete = entry.Kind == SaveKind.Manual;
-        float loadX = hasDelete ? -54f : -8f;
+        float loadX = -60f;
         Button load = MakeButton(row, "Load", entry.Valid ? "LOAD" : "INVALID",
             loadX, 12f, 120f, 42f, delegate { controller.LoadSave(entry); },
             entry.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f), 17f,
@@ -546,21 +555,13 @@ internal sealed class SaveManagerUI
         AnchorRight(load.GetComponent<RectTransform>(), loadX, 0f, 120f, 42f);
         load.interactable = entry.Valid;
 
-        if (hasDelete)
-        {
-            Button delete = MakeButton(row, "Delete", "X", -8f, 12f, 38f, 42f,
-                delegate { controller.DeleteSave(entry); },
-                new Color(0.55f, 0.12f, 0.12f, 1f), 20f, Text);
-            AnchorRight(delete.GetComponent<RectTransform>(), -8f, 0f, 38f, 42f);
-        }
-
         rows.Add(row.gameObject);
     }
 
     private void MakeInlineNameInput(RectTransform row, SaveEntry entry)
     {
         RectTransform rect = CreateRect(row, "NameInput", new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(0f, 1f), new Vector2(44f, -4f), new Vector2(520f, 30f));
+            new Vector2(0f, 1f), new Vector2(60f, -4f), new Vector2(520f, 30f));
         Image background = rect.gameObject.AddComponent<Image>();
         background.color = Color.clear;
         background.raycastTarget = true;
