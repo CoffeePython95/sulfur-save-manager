@@ -12,8 +12,9 @@ backups and safe loading.
   normal play. In Church, only a **Church entry** snapshot and one rolling
   **Church** snapshot are kept per visit; later Church saves replace the
   rolling one, and a separate **Church checkpoint** is added every 5 minutes.
-  All of these timers and limits are tracked per save slot. Old backups are
-  trimmed to 25 in total; permanent saves are unlimited.
+  Moving to a different area takes an immediate transition snapshot, then the
+  normal interval resumes. All of these timers and limits are tracked per save
+  slot. Old backups are trimmed to 25 in total; permanent saves are unlimited.
 - **Load from the menu** - a new **Load Game** entry on the main menu opens the
   save manager without starting a new run.
 - **Load from the pause menu** - a **Save Manager** button is added to the pause

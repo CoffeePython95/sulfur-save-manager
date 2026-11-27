@@ -18,6 +18,8 @@ internal sealed class AutoBackupService
     private readonly Dictionary<int, bool> churchActive = new Dictionary<int, bool>();
     private readonly Dictionary<int, bool> churchNewVisit = new Dictionary<int, bool>();
     private readonly Dictionary<int, float> churchNextCheckpoint = new Dictionary<int, float>();
+    private readonly Dictionary<int, string> lastLocation = new Dictionary<int, string>();
+    private readonly Dictionary<int, bool> pendingForced = new Dictionary<int, bool>();
     private bool initialized;
 
     internal void Initialize()
@@ -81,9 +83,11 @@ internal sealed class AutoBackupService
         foreach (int slot in ready)
         {
             bool church = pendingChurch.TryGetValue(slot, out bool flag) && flag;
+            bool forced = pendingForced.TryGetValue(slot, out bool force) && force;
             pendingChurch.Remove(slot);
+            pendingForced.Remove(slot);
 
-            if (!church)
+            if (!church && !forced)
             {
                 float wait = ThrottleWaitSeconds(slot);
                 if (wait > 0f)
@@ -107,9 +111,11 @@ internal sealed class AutoBackupService
 
         pending.Remove(slot);
         pendingChurch.Remove(slot);
+        pendingForced.Remove(slot);
         churchActive[slot] = false;
         churchNewVisit[slot] = true;
         churchNextCheckpoint.Remove(slot);
+        lastLocation.Remove(slot);
     }
 
     internal void RequestBackup(int slot)
@@ -136,9 +142,23 @@ internal sealed class AutoBackupService
         churchActive[slot] = church;
         pendingChurch[slot] = church;
 
+        string location = SaveCatalog.CurrentLocationName();
+        bool locationChanged = false;
+        if (!string.IsNullOrEmpty(location))
+        {
+            if (lastLocation.TryGetValue(slot, out string previous) &&
+                !string.Equals(previous, location, StringComparison.Ordinal))
+            {
+                locationChanged = true;
+            }
+            lastLocation[slot] = location;
+        }
+        bool wasForced = pendingForced.TryGetValue(slot, out bool existingForce) && existingForce;
+        pendingForced[slot] = locationChanged || wasForced;
+
         float now = Time.unscaledTime;
         float due = now + DebounceSeconds;
-        if (!church)
+        if (!church && !pendingForced[slot])
         {
             float wait = ThrottleWaitSeconds(slot);
             if (wait > 0f)
