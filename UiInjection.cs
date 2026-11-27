@@ -48,7 +48,7 @@ internal static class UiInjection
             clone.name = PauseButtonName;
             clone.SetActive(true);
             clone.transform.SetSiblingIndex(Mathf.Min(template.transform.GetSiblingIndex() + 1, parent.childCount - 1));
-            PrepareButton(clone, "SAVE MANAGER", delegate
+            PrepareButton(clone, "Save Manager", delegate
             {
                 if (SaveManagerController.Instance != null)
                 {
@@ -94,7 +94,7 @@ internal static class UiInjection
             clone.name = MenuButtonName;
             clone.SetActive(true);
             clone.transform.SetSiblingIndex(Mathf.Min(template.transform.GetSiblingIndex() + 1, parent.childCount - 1));
-            PrepareButton(clone, "LOAD GAME", delegate
+            PrepareButton(clone, "Load Game", delegate
             {
                 if (SaveManagerController.Instance != null)
                 {

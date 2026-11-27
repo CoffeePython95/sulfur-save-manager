@@ -89,7 +89,8 @@ internal static class SaveWrittenPatch
         SaveManagerController controller = SaveManagerController.Instance;
         if (controller != null)
         {
-            controller.OnSaveWritten();
+            SulfurSaveState active = SulfurSaveState.active;
+            controller.OnSaveWritten(active != null ? active.slotIndex : 0);
         }
     }
 }
@@ -97,12 +98,12 @@ internal static class SaveWrittenPatch
 [HarmonyPatch(typeof(SulfurSaveState), nameof(SulfurSaveState.WriteToDisk))]
 internal static class SaveSlotWrittenPatch
 {
-    private static void Postfix()
+    private static void Postfix(int slot)
     {
         SaveManagerController controller = SaveManagerController.Instance;
         if (controller != null)
         {
-            controller.OnSaveWritten();
+            controller.OnSaveWritten(slot);
         }
     }
 }

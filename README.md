@@ -6,8 +6,9 @@ backups and safe loading.
 ## Features
 
 - **Manual saves** - snapshot the current run at any time, with your own name.
-- **Automatic backups** - whenever the game writes the active save, a copy is
-  stored in the mod's backup folder. Old backups are trimmed per slot.
+- **Automatic backups** - whenever the game writes the active save, one copy is
+  stored in the mod's backup folder. They are not created on a timer. Old
+  backups are trimmed to 25 in total; permanent saves are unlimited.
 - **Load from the menu** - a new **Load Game** entry on the main menu opens the
   save manager without starting a new run.
 - **Load from the pause menu** - a **Save Manager** button is added to the pause
@@ -43,13 +44,17 @@ From this repository you can build and install with:
 - Open with `F8`, the main menu **Load Game** button, or the pause menu
   **Save Manager** button.
 - **Game Slots** loads one of the game's five built-in slots.
-- **Manual Saves** shows snapshots you created. Use **Create Save** while
-  playing (or from the menu) and give it a name.
-- **Auto Backups** shows automatic snapshots. The newest is at the top.
+- **All Saves** combines manual saves and automatic backups, newest first. Each
+  row is tagged with its type, slot and save time.
+- **Create Save** makes a permanent, named save from the current run. Permanent
+  saves are unlimited.
+- **Keep** promotes an automatic backup to a permanent save so it will not be
+  trimmed.
 - **Load** replaces the target slot's save (the current file is snapshotted
   first). From inside a run it saves the current state, returns to the menu and
-  continues into the selected save automatically.
-- **Delete** moves manual/auto snapshots to the mod's trash folder. Game slots
+  continues into the selected save automatically. The selected file is staged
+  before this happens, so trimming auto backups cannot invalidate the load.
+- **Delete** moves manual/auto saves to the mod's trash folder. Game slots
   must be deleted from the game's own save selector.
 
 `Esc` closes the window. The config file is
@@ -81,8 +86,7 @@ Mod files:
 | General | ToggleKey | F8 | Key that opens the window. |
 | General | Notify | true | Show small in-game save notifications. |
 | AutoBackup | Enabled | true | Snapshot the save when the game writes it. |
-| AutoBackup | IntervalSeconds | 5 | How often save files are checked. |
-| AutoBackup | MaxPerSlot | 25 | Snapshots kept per slot (0 = unlimited). |
+| AutoBackup | MaxAuto | 25 | Automatic snapshots kept in total (0 = unlimited). |
 | QuitToMenu | PreserveRun | true | Keep the run/inventory when quitting to the menu. |
 
 ## Build

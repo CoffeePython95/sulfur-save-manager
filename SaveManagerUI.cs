@@ -11,8 +11,7 @@ namespace SulfurSaveManager;
 internal enum SaveTab
 {
     GameSlots,
-    Manual,
-    Auto
+    AllSaves
 }
 
 internal sealed class SaveManagerUI
@@ -50,7 +49,7 @@ internal sealed class SaveManagerUI
     internal bool IsVisible => root != null && root.activeSelf;
     internal bool IsBuilt => built;
 
-    internal void Open(bool preferManual)
+    internal void Open(bool preferAllSaves)
     {
         try
         {
@@ -62,7 +61,7 @@ internal sealed class SaveManagerUI
 
             root.SetActive(true);
             root.transform.SetAsLastSibling();
-            tab = preferManual ? SaveTab.Manual : SaveTab.GameSlots;
+            tab = preferAllSaves ? SaveTab.AllSaves : SaveTab.GameSlots;
             if (nameInput != null && string.IsNullOrWhiteSpace(nameInput.text))
             {
                 nameInput.text = DefaultSaveName;
@@ -135,11 +134,8 @@ internal sealed class SaveManagerUI
         List<SaveEntry> entries;
         switch (tab)
         {
-            case SaveTab.Manual:
-                entries = SaveCatalog.GetManual();
-                break;
-            case SaveTab.Auto:
-                entries = SaveCatalog.GetAuto();
+            case SaveTab.AllSaves:
+                entries = SaveCatalog.GetAllSaves();
                 break;
             default:
                 entries = SaveCatalog.GetGameSlots();
@@ -150,9 +146,7 @@ internal sealed class SaveManagerUI
         {
             AddEmptyRow(tab == SaveTab.GameSlots
                 ? "No game slots yet. Start a run first."
-                : tab == SaveTab.Manual
-                    ? "No manual saves yet. Use CREATE SAVE while playing."
-                    : "No automatic snapshots yet. They appear when the game writes a save.");
+                : "No saves yet. Autosaves appear when the game saves; use Create Save to keep one.");
         }
         else
         {
@@ -165,9 +159,9 @@ internal sealed class SaveManagerUI
         int manual = SaveCatalog.GetManual().Count;
         int auto = SaveCatalog.GetAuto().Count;
         infoText.text = "Autosave: " + (Plugin.AutoBackupEnabled.Value ? "ON" : "OFF") +
-                        "  -  every " + Plugin.AutoBackupInterval.Value + "s" +
-                        "  -  keep " + (Plugin.AutoBackupMaxPerSlot.Value == 0 ? "all" : Plugin.AutoBackupMaxPerSlot.Value.ToString()) +
-                        " per slot  -  " + manual + " manual, " + auto + " automatic";
+                        "  -  one backup when the game saves" +
+                        "  -  " + (Plugin.AutoBackupMax.Value == 0 ? "all" : Plugin.AutoBackupMax.Value.ToString()) +
+                        " auto kept total  -  unlimited permanent  -  " + manual + " permanent, " + auto + " auto";
         footerText.text = "F8 open / close   -   Esc close   -   Files: " + SaveCatalog.RootDir;
 
         if (listContent != null)
@@ -259,24 +253,20 @@ internal sealed class SaveManagerUI
             new Color(0.20f, 0.20f, 0.22f, 1f), 20f);
         close.GetComponentInChildren<TextMeshProUGUI>().color = Text;
 
-        nameInput = MakeInput(panel, 32f, 90f, 610f, 44f);
+        nameInput = MakeInput(panel, 32f, 90f, 700f, 44f);
         nameInput.text = DefaultSaveName;
         nameInput.onSubmit.AddListener(delegate { CreateManualSave(); });
 
-        MakeButton(panel, "CreateSave", "CREATE SAVE", 654f, 90f, 190f, 44f,
+        MakeButton(panel, "CreateSave", "CREATE SAVE", 744f, 90f, 190f, 44f,
             CreateManualSave, Accent, 17f, Background);
-        MakeButton(panel, "Refresh", "REFRESH", 854f, 90f, 135f, 44f, Refresh,
-            PanelLight, 17f);
-        MakeButton(panel, "Folder", "OPEN FOLDER", 999f, 90f, 180f, 44f,
+        MakeButton(panel, "Folder", "OPEN FOLDER", 946f, 90f, 190f, 44f,
             SaveCatalog.OpenFolder, PanelLight, 16f);
 
-        tabButtons = new Button[3];
+        tabButtons = new Button[2];
         tabButtons[0] = MakeButton(panel, "TabSlots", "GAME SLOTS", 32f, 148f, 190f, 40f,
             delegate { SetTab(SaveTab.GameSlots); }, PanelLight, 16f);
-        tabButtons[1] = MakeButton(panel, "TabManual", "MANUAL SAVES", 230f, 148f, 190f, 40f,
-            delegate { SetTab(SaveTab.Manual); }, PanelLight, 16f);
-        tabButtons[2] = MakeButton(panel, "TabAuto", "AUTO BACKUPS", 428f, 148f, 190f, 40f,
-            delegate { SetTab(SaveTab.Auto); }, PanelLight, 16f);
+        tabButtons[1] = MakeButton(panel, "TabAllSaves", "ALL SAVES", 230f, 148f, 190f, 40f,
+            delegate { SetTab(SaveTab.AllSaves); }, PanelLight, 16f);
 
         infoText = CreateText(panel, "Info", "", 16f, TextAlignmentOptions.Left, Muted);
         SetRect(infoText.rectTransform, 32f, 196f, 1136f, 24f);
@@ -351,15 +341,16 @@ internal sealed class SaveManagerUI
         Image background = row.gameObject.AddComponent<Image>();
         background.color = index % 2 == 0 ? Row : RowAlt;
 
-        TextMeshProUGUI name = CreateText(row, "Name", entry.Name, 20f, TextAlignmentOptions.Left,
+        string title = entry.Kind == SaveKind.Auto ? "Auto Backup" : entry.Name;
+        TextMeshProUGUI name = CreateText(row, "Name", title, 20f, TextAlignmentOptions.Left,
             entry.Valid ? Text : Danger);
         SetRect(name.rectTransform, 16f, 8f, 500f, 28f);
         name.overflowMode = TextOverflowModes.Ellipsis;
 
         string flags = entry.HardcoreDead ? "  -  HARDCORE DEAD" : "";
-        string info = entry.KindLabel + "  -  Slot " + entry.Slot + "  -  " + entry.Difficulty +
-                      "  -  " + FormatPlaytime(entry.PlayTime) + "  -  " +
-                      entry.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + flags;
+        string info = entry.KindLabel + "  -  Slot " + entry.Slot + "  -  " +
+                      entry.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) +
+                      "  -  " + entry.Difficulty + "  -  " + FormatPlaytime(entry.PlayTime) + flags;
         if (!entry.Valid)
         {
             info = "INVALID SAVE  -  " + (entry.Error ?? "unknown error");
@@ -367,8 +358,16 @@ internal sealed class SaveManagerUI
 
         TextMeshProUGUI infoLabel = CreateText(row, "Info", info, 15f, TextAlignmentOptions.Left,
             entry.Valid ? Muted : Danger);
-        SetRect(infoLabel.rectTransform, 16f, 38f, 650f, 22f);
+        SetRect(infoLabel.rectTransform, 16f, 38f, 620f, 22f);
         infoLabel.overflowMode = TextOverflowModes.Ellipsis;
+
+        if (entry.Kind == SaveKind.Auto && entry.Valid)
+        {
+            Button keep = MakeButton(row, "Keep", "KEEP", -218f, 15f, 96f, 38f,
+                delegate { controller.PromoteSave(entry); },
+                new Color(0.30f, 0.26f, 0.13f, 1f), 15f, Accent);
+            AnchorRight(keep.GetComponent<RectTransform>(), -218f, 0f, 96f, 38f);
+        }
 
         Button load = MakeButton(row, "Load", entry.Valid ? "LOAD" : "INVALID",
             -112f, 15f, 96f, 38f, delegate { controller.LoadSave(entry); },
@@ -457,7 +456,7 @@ internal sealed class SaveManagerUI
         {
             nameInput.text = DefaultSaveName;
         }
-        tab = SaveTab.Manual;
+        tab = SaveTab.AllSaves;
         Refresh();
     }
 

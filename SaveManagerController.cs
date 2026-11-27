@@ -34,6 +34,7 @@ internal sealed class SaveManagerController : MonoBehaviour
     {
         Instance = this;
         SaveCatalog.EnsureFolders();
+        SaveCatalog.CleanupStaged();
         auto = new AutoBackupService();
         ParseToggleKey();
     }
@@ -42,6 +43,7 @@ internal sealed class SaveManagerController : MonoBehaviour
     {
         SceneManager.sceneLoaded += OnSceneLoaded;
         subscribed = true;
+        auto.Initialize();
     }
 
     private void OnDestroy()
@@ -115,7 +117,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         Close();
     }
 
-    internal void Open(bool preferManual)
+    internal void Open(bool preferAllSaves)
     {
         if (open)
         {
@@ -150,18 +152,18 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
 
         open = true;
-        ui.Open(preferManual);
+        ui.Open(preferAllSaves);
         Plugin.Log.LogInfo("Save manager opened.");
     }
 
     internal void OpenFromMenu()
     {
-        Open(preferManual: false);
+        Open(preferAllSaves: false);
     }
 
     internal void OpenFromPause()
     {
-        Open(preferManual: true);
+        Open(preferAllSaves: true);
     }
 
     internal void Close()
@@ -202,7 +204,6 @@ internal sealed class SaveManagerController : MonoBehaviour
         SaveEntry entry = SaveCatalog.CreateManual(name, out error);
         if (entry != null)
         {
-            auto.ForceScan();
             Notify("Save created: " + entry.Name);
             if (ui != null)
             {
@@ -235,6 +236,24 @@ internal sealed class SaveManagerController : MonoBehaviour
             return;
         }
 
+        // Copy the selected snapshot out of the auto/manual folders before
+        // doing anything else. Leaving the run writes a fresh save, which can
+        // trim the oldest auto backup if it is the one being loaded.
+        string staged = null;
+        if (entry.Kind != SaveKind.GameSlot)
+        {
+            staged = SaveCatalog.StageSnapshot(entry, out string stageError);
+            if (staged == null)
+            {
+                if (ui != null)
+                {
+                    ui.SetStatus(stageError ?? "Could not read the selected save.", true);
+                    ui.Refresh();
+                }
+                return;
+            }
+        }
+
         if (IsInGame())
         {
             int targetSlot = entry.Kind == SaveKind.GameSlot
@@ -244,7 +263,7 @@ internal sealed class SaveManagerController : MonoBehaviour
             pending = new PendingLoad
             {
                 TargetSlot = targetSlot,
-                SourcePath = entry.Kind == SaveKind.GameSlot ? null : entry.FilePath,
+                SourcePath = staged,
                 Name = entry.Name
             };
             nextPendingRetry = Time.unscaledTime + 0.75f;
@@ -257,13 +276,24 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
 
         int slot = entry.Slot;
-        if (entry.Kind != SaveKind.GameSlot)
+        if (staged != null)
         {
-            if (!SaveCatalog.LoadIntoSlot(entry, slot, out string error))
+            var stagedEntry = new SaveEntry
+            {
+                Kind = entry.Kind,
+                Slot = slot,
+                FilePath = staged,
+                Name = entry.Name,
+                Valid = true
+            };
+            bool loaded = SaveCatalog.LoadIntoSlot(stagedEntry, slot, out string error);
+            SaveCatalog.DeleteStaged(staged);
+            if (!loaded)
             {
                 if (ui != null)
                 {
                     ui.SetStatus(error ?? "Could not load the save.", true);
+                    ui.Refresh();
                 }
                 return;
             }
@@ -283,6 +313,27 @@ internal sealed class SaveManagerController : MonoBehaviour
             {
                 ui.SetStatus("Loading slot " + slot + "...", false);
             }
+        }
+    }
+
+    internal void PromoteSave(SaveEntry entry)
+    {
+        SaveEntry promoted = SaveCatalog.PromoteAuto(entry, out string error);
+        if (promoted != null)
+        {
+            Notify("Autosave kept as permanent save: " + promoted.Name);
+            if (ui != null)
+            {
+                ui.SetStatus("Kept autosave as '" + promoted.Name + "'.", false);
+                ui.Refresh();
+            }
+            return;
+        }
+
+        if (ui != null)
+        {
+            ui.SetStatus(error ?? "Could not keep the autosave.", true);
+            ui.Refresh();
         }
     }
 
@@ -324,14 +375,17 @@ internal sealed class SaveManagerController : MonoBehaviour
 
         if (!string.IsNullOrEmpty(load.SourcePath))
         {
-            if (!SaveCatalog.LoadIntoSlot(new SaveEntry
-                {
-                    Kind = SaveKind.Manual,
-                    Slot = load.TargetSlot,
-                    FilePath = load.SourcePath,
-                    Name = load.Name,
-                    Valid = true
-                }, load.TargetSlot, out string error))
+            bool loaded = SaveCatalog.LoadIntoSlot(new SaveEntry
+            {
+                Kind = SaveKind.Manual,
+                Slot = load.TargetSlot,
+                FilePath = load.SourcePath,
+                Name = load.Name,
+                Valid = true
+            }, load.TargetSlot, out string error);
+            SaveCatalog.DeleteStaged(load.SourcePath);
+
+            if (!loaded)
             {
                 Plugin.Log.LogWarning("Queued load failed: " + error);
                 Notify("Could not load save: " + error);
@@ -399,14 +453,21 @@ internal sealed class SaveManagerController : MonoBehaviour
 
         int slot = SaveCatalog.CurrentSlotOrLast();
         auto.BackupNow(slot);
-        auto.ForceScan();
     }
 
-    internal void OnSaveWritten()
+    internal void OnSaveWritten(int slot)
     {
         if (auto != null)
         {
-            auto.ForceScan();
+            auto.RequestBackup(slot);
+        }
+    }
+
+    internal void OnAutoBackupCreated()
+    {
+        if (ui != null && open)
+        {
+            ui.Refresh();
         }
     }
 

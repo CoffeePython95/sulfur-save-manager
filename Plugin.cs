@@ -21,8 +21,7 @@ public sealed class Plugin : BaseUnityPlugin
     internal static ConfigEntry<string> ToggleKey;
     internal static ConfigEntry<bool> Notify;
     internal static ConfigEntry<bool> AutoBackupEnabled;
-    internal static ConfigEntry<int> AutoBackupInterval;
-    internal static ConfigEntry<int> AutoBackupMaxPerSlot;
+    internal static ConfigEntry<int> AutoBackupMax;
     internal static ConfigEntry<bool> PreserveOnQuit;
 
     private Harmony harmony;
@@ -38,8 +37,7 @@ public sealed class Plugin : BaseUnityPlugin
         PreserveOnQuit = Config.Bind("QuitToMenu", "PreserveRun", true, "Quitting to the main menu from the pause menu keeps the run and saves the current inventory instead of applying death consequences.");
 
         AutoBackupEnabled = Config.Bind("AutoBackup", "Enabled", true, "Snapshot the active save whenever the game writes it.");
-        AutoBackupInterval = Config.Bind("AutoBackup", "IntervalSeconds", 5, new ConfigDescription("How often to check the save files for changes.", new AcceptableValueRange<int>(1, 120)));
-        AutoBackupMaxPerSlot = Config.Bind("AutoBackup", "MaxPerSlot", 25, new ConfigDescription("How many automatic snapshots to keep per slot. 0 keeps all.", new AcceptableValueRange<int>(0, 500)));
+        AutoBackupMax = Config.Bind("AutoBackup", "MaxAuto", 25, new ConfigDescription("How many automatic snapshots to keep in total. 0 keeps all.", new AcceptableValueRange<int>(0, 500)));
 
         if (!Enabled.Value)
         {

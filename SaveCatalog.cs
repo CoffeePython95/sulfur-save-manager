@@ -73,6 +73,7 @@ internal static class SaveCatalog
     internal static string ManualDir => Path.Combine(RootDir, "Manual");
     internal static string AutoDir => Path.Combine(RootDir, "Auto");
     internal static string TrashDir => Path.Combine(RootDir, "Trash");
+    internal static string PendingDir => Path.Combine(RootDir, "Pending");
 
     internal static void EnsureFolders()
     {
@@ -80,6 +81,7 @@ internal static class SaveCatalog
         Directory.CreateDirectory(ManualDir);
         Directory.CreateDirectory(AutoDir);
         Directory.CreateDirectory(TrashDir);
+        Directory.CreateDirectory(PendingDir);
     }
 
     internal static int CurrentSlotOrLast()
@@ -121,6 +123,15 @@ internal static class SaveCatalog
     internal static List<SaveEntry> GetAuto()
     {
         return LoadFolder(AutoDir, SaveKind.Auto);
+    }
+
+    internal static List<SaveEntry> GetAllSaves()
+    {
+        var result = new List<SaveEntry>();
+        result.AddRange(GetManual());
+        result.AddRange(GetAuto());
+        result.Sort((a, b) => b.Created.CompareTo(a.Created));
+        return result;
     }
 
     private static List<SaveEntry> LoadFolder(string folder, SaveKind kind)
@@ -298,15 +309,126 @@ internal static class SaveCatalog
         }
     }
 
+    internal static SaveEntry PromoteAuto(SaveEntry entry, out string error)
+    {
+        error = null;
+        if (entry == null || entry.Kind != SaveKind.Auto)
+        {
+            error = "Only automatic backups can be made permanent.";
+            return null;
+        }
+        if (!File.Exists(entry.FilePath))
+        {
+            error = "This automatic backup is no longer present. The list was refreshed.";
+            return null;
+        }
+        if (!TryReadSave(entry.FilePath, out SulfurSaveState data, out string reason))
+        {
+            error = "This automatic backup is damaged: " + reason;
+            return null;
+        }
+
+        string name = "Kept " + entry.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        SaveEntry promoted = CopySnapshot(entry.FilePath, entry.Slot, SaveKind.Manual, name, data, out error, entry.Created);
+        if (promoted == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            File.Delete(entry.FilePath);
+            if (File.Exists(entry.MetaPath))
+            {
+                File.Delete(entry.MetaPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            // The permanent copy is safe; leaving the auto file behind is harmless.
+            Plugin.Log.LogWarning("Could not remove promoted autosave " + entry.FilePath + ": " + ex.Message);
+        }
+
+        Plugin.Log.LogInfo("Autosave promoted to permanent save: " + promoted.FilePath);
+        return promoted;
+    }
+
+    internal static string StageSnapshot(SaveEntry entry, out string error)
+    {
+        error = null;
+        if (entry == null || !File.Exists(entry.FilePath))
+        {
+            error = "The selected save is no longer present. The list was refreshed.";
+            return null;
+        }
+        if (!TryReadSave(entry.FilePath, out _, out string reason))
+        {
+            error = "The selected save is damaged: " + reason;
+            return null;
+        }
+
+        try
+        {
+            EnsureFolders();
+            string staged = Path.Combine(PendingDir, Guid.NewGuid().ToString("N") + ".sss");
+            CopyFile(entry.FilePath, staged);
+            return staged;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            Plugin.Log.LogWarning("Could not stage save " + entry.FilePath + ": " + ex);
+            return null;
+        }
+    }
+
+    internal static void DeleteStaged(string path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        try
+        {
+            string full = Path.GetFullPath(path);
+            string pending = Path.GetFullPath(PendingDir);
+            if (full.StartsWith(pending, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+            {
+                File.Delete(full);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    internal static void CleanupStaged()
+    {
+        try
+        {
+            EnsureFolders();
+            foreach (string file in Directory.GetFiles(PendingDir, "*.sss"))
+            {
+                File.Delete(file);
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning("Could not clean pending save files: " + ex.Message);
+        }
+    }
+
     private static SaveEntry CopySnapshot(string sourcePath, int slot, SaveKind kind, string name,
-        SulfurSaveState data, out string error)
+        SulfurSaveState data, out string error, DateTime? created = null)
     {
         error = null;
         EnsureFolders();
+        DateTime stamp = created ?? DateTime.Now;
         string folder = kind == SaveKind.Manual ? ManualDir : AutoDir;
         string prefix = kind == SaveKind.Manual ? "manual" : "auto";
         string baseName = prefix + "_slot" + slot + "_" +
-                          DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+                          stamp.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
         if (kind == SaveKind.Manual)
         {
             baseName += "_" + Sanitize(name);
@@ -328,7 +450,7 @@ internal static class SaveCatalog
             FilePath = destination,
             MetaPath = destination + MetaSuffix,
             Name = name,
-            Created = DateTime.Now,
+            Created = stamp,
             Size = new FileInfo(destination).Length
         };
         ApplyData(entry, data);
@@ -336,15 +458,15 @@ internal static class SaveCatalog
 
         if (kind == SaveKind.Auto)
         {
-            TrimAuto(slot);
+            TrimAutoBackups();
         }
 
         return entry;
     }
 
-    private static void TrimAuto(int slot)
+    internal static void TrimAutoBackups()
     {
-        int max = Plugin.AutoBackupMaxPerSlot != null ? Plugin.AutoBackupMaxPerSlot.Value : 25;
+        int max = Plugin.AutoBackupMax != null ? Plugin.AutoBackupMax.Value : 25;
         if (max == 0)
         {
             return;
@@ -353,14 +475,22 @@ internal static class SaveCatalog
         string[] files;
         try
         {
-            files = Directory.GetFiles(AutoDir, "auto_slot" + slot + "_*.sss");
+            files = Directory.GetFiles(AutoDir, "auto_slot*.sss");
         }
         catch
         {
             return;
         }
 
-        Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+        if (files.Length <= max)
+        {
+            return;
+        }
+
+        Array.Sort(files, delegate(string a, string b)
+        {
+            return string.CompareOrdinal(AutoSortKey(a), AutoSortKey(b));
+        });
         int remove = files.Length - max;
         for (int i = 0; i < remove; i++)
         {
@@ -378,6 +508,17 @@ internal static class SaveCatalog
                 Plugin.Log.LogWarning("Could not trim old autosave " + files[i] + ": " + ex.Message);
             }
         }
+    }
+
+    private static string AutoSortKey(string path)
+    {
+        string stem = Path.GetFileNameWithoutExtension(path);
+        int separator = stem.LastIndexOf('_');
+        if (separator >= 0 && separator + 1 < stem.Length)
+        {
+            return stem.Substring(separator + 1) + "|" + stem;
+        }
+        return stem;
     }
 
     internal static bool HasAutoForSlot(int slot)
@@ -425,7 +566,7 @@ internal static class SaveCatalog
         error = null;
         if (entry == null || !File.Exists(entry.FilePath))
         {
-            error = "The selected save file no longer exists.";
+            error = "The selected save is no longer present. The list was refreshed.";
             return false;
         }
 

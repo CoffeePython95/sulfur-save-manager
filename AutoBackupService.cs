@@ -8,44 +8,90 @@ namespace SulfurSaveManager;
 
 internal sealed class AutoBackupService
 {
-    private struct Stamp
-    {
-        public long Length;
-        public DateTime WriteUtc;
-    }
+    private readonly Dictionary<int, float> pending = new Dictionary<int, float>();
+    private bool initialized;
 
-    private readonly Dictionary<int, Stamp> seen = new Dictionary<int, Stamp>();
-    private float nextScan;
+    internal void Initialize()
+    {
+        if (initialized || !Plugin.AutoBackupEnabled.Value)
+        {
+            initialized = true;
+            return;
+        }
+
+        initialized = true;
+        for (int slot = 1; slot <= SulfurSaveState.MAX_SLOTS; slot++)
+        {
+            string path = SulfurSaveState.GetSlotFilePath(slot);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            if (!SaveCatalog.HasAutoForSlot(slot))
+            {
+                BackupNow(slot);
+                continue;
+            }
+
+            string hash = SaveCatalog.ComputeHash(path);
+            if (!string.IsNullOrEmpty(hash) && SaveCatalog.LatestAutoHash(slot) != hash)
+            {
+                BackupNow(slot);
+            }
+        }
+
+        SaveCatalog.TrimAutoBackups();
+    }
 
     internal void Update()
     {
-        if (!Plugin.AutoBackupEnabled.Value)
+        if (!Plugin.AutoBackupEnabled.Value || pending.Count == 0)
         {
             return;
         }
 
-        if (Time.unscaledTime < nextScan)
+        List<int> ready = null;
+        foreach (KeyValuePair<int, float> item in pending)
+        {
+            if (Time.unscaledTime >= item.Value)
+            {
+                if (ready == null)
+                {
+                    ready = new List<int>();
+                }
+                ready.Add(item.Key);
+            }
+        }
+
+        if (ready == null)
         {
             return;
         }
 
-        int interval = Plugin.AutoBackupInterval != null ? Plugin.AutoBackupInterval.Value : 5;
-        nextScan = Time.unscaledTime + Mathf.Max(1, interval);
-
-        for (int slot = 1; slot <= SulfurSaveState.MAX_SLOTS; slot++)
+        foreach (int slot in ready)
         {
-            ScanSlot(slot);
+            pending.Remove(slot);
+            BackupNow(slot);
         }
     }
 
-    internal void ForceScan()
+    internal void RequestBackup(int slot)
     {
-        nextScan = 0f;
+        if (!Plugin.AutoBackupEnabled.Value || slot <= 0)
+        {
+            return;
+        }
+
+        // The game has just written the file. Wait for the burst of writes
+        // around a transition to finish, then take one snapshot. Repeated
+        // writes within this window are coalesced.
+        pending[slot] = Time.unscaledTime + 2f;
     }
 
     internal bool BackupNow(int slot)
     {
-        if (slot <= 0)
+        if (!Plugin.AutoBackupEnabled.Value || slot <= 0)
         {
             return false;
         }
@@ -56,52 +102,7 @@ internal sealed class AutoBackupService
             return false;
         }
 
-        if (TryBackup(slot, path))
-        {
-            Remember(slot, path);
-            return true;
-        }
-        return false;
-    }
-
-    private void ScanSlot(int slot)
-    {
-        string path = SulfurSaveState.GetSlotFilePath(slot);
-        Stamp stamp;
-        if (!TryStamp(path, out stamp))
-        {
-            return;
-        }
-
-        if (!seen.TryGetValue(slot, out Stamp previous))
-        {
-            // The first observation creates a starting snapshot only when the
-            // slot has no snapshot yet. The game's own RollingBackups are left alone.
-            seen[slot] = stamp;
-            if (!SaveCatalog.HasAutoForSlot(slot))
-            {
-                TryBackup(slot, path);
-            }
-            else
-            {
-                string hash = SaveCatalog.ComputeHash(path);
-                if (!string.IsNullOrEmpty(hash) && SaveCatalog.LatestAutoHash(slot) != hash)
-                {
-                    TryBackup(slot, path);
-                }
-            }
-            return;
-        }
-
-        if (previous.Length == stamp.Length && previous.WriteUtc == stamp.WriteUtc)
-        {
-            return;
-        }
-
-        if (TryBackup(slot, path))
-        {
-            seen[slot] = stamp;
-        }
+        return TryBackup(slot, path);
     }
 
     private bool TryBackup(int slot, string path)
@@ -115,12 +116,10 @@ internal sealed class AutoBackupService
         string hash = SaveCatalog.ComputeHash(path);
         if (!string.IsNullOrEmpty(hash) && SaveCatalog.LatestAutoHash(slot) == hash)
         {
-            Remember(slot, path);
             return false;
         }
 
-        string error;
-        SaveEntry entry = SaveCatalog.CreateAuto(path, slot, data, out error);
+        SaveEntry entry = SaveCatalog.CreateAuto(path, slot, data, out string error);
         if (entry == null)
         {
             Plugin.Log.LogWarning("Autosave failed for slot " + slot + ": " + error);
@@ -128,34 +127,10 @@ internal sealed class AutoBackupService
         }
 
         Plugin.Log.LogDebug("Autosave snapshot created for slot " + slot + ": " + Path.GetFileName(entry.FilePath));
+        if (SaveManagerController.Instance != null)
+        {
+            SaveManagerController.Instance.OnAutoBackupCreated();
+        }
         return true;
-    }
-
-    private void Remember(int slot, string path)
-    {
-        if (TryStamp(path, out Stamp stamp))
-        {
-            seen[slot] = stamp;
-        }
-    }
-
-    private static bool TryStamp(string path, out Stamp stamp)
-    {
-        stamp = default;
-        try
-        {
-            var info = new FileInfo(path);
-            if (!info.Exists || info.Length == 0)
-            {
-                return false;
-            }
-            stamp.Length = info.Length;
-            stamp.WriteUtc = info.LastWriteTimeUtc;
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
     }
 }
