@@ -218,6 +218,7 @@ internal sealed class SaveManagerUI
             : "one per game save";
         infoText.text = "Autosave: " + (Plugin.AutoBackupEnabled.Value ? "ON" : "OFF") +
                         "  -  " + cadence +
+                        "  -  Church: entry + rolling" +
                         "  -  " + (Plugin.AutoBackupMax.Value == 0 ? "all" : Plugin.AutoBackupMax.Value.ToString()) +
                         " auto total  -  unlimited permanent  -  " + manual.Count + " permanent, " + auto.Count + " auto";
         footerText.text = "Save folder: " + SaveCatalog.RootDir;

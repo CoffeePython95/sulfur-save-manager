@@ -9,7 +9,9 @@ backups and safe loading.
 - **Automatic backups** - when the game writes the active save, a copy is
   stored in the mod's backup folder. Snapshots of the same slot are limited to
   one every 5 minutes by default, because the game saves frequently during
-  normal play. Old backups are trimmed to 25 in total; permanent saves are
+  normal play. In Church, only a **Church entry** snapshot and one rolling
+  **Church** snapshot are kept per visit; later Church saves replace the
+  rolling one. Old backups are trimmed to 25 in total; permanent saves are
   unlimited.
 - **Load from the menu** - a new **Load Game** entry on the main menu opens the
   save manager without starting a new run.
@@ -63,6 +65,9 @@ From this repository you can build and install with:
   rows keep the game's own location-based naming.
 - Automatic backups have a wide white keep button on the left. Its check
   symbol appears only while hovering; click it to keep the backup permanently.
+  In Church, the first snapshot of the visit is labelled **Church entry** and
+  the latest state is a single **Church** snapshot that is replaced as the hub
+  saves. Leaving and re-entering Church starts a fresh pair.
 - Pressed-in states are thin non-interactive strips: a thin gold strip means
   the save is permanent, and a thin pale-red strip means the remove side is
   inactive. The indicator strips touch the save bar on both sides.

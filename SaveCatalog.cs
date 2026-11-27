@@ -31,6 +31,7 @@ internal sealed class SaveEntry
     public int Version;
     public bool HardcoreDead;
     public bool PromotedFromAuto;
+    public string Tag;
     public bool Valid = true;
     public string Error;
 
@@ -62,6 +63,7 @@ internal sealed class SaveMeta
     public int version;
     public bool hardcoreDead;
     public bool promotedFromAuto;
+    public string tag;
     public string hash;
 }
 
@@ -303,6 +305,7 @@ internal static class SaveCatalog
             entry.Version = meta.version;
             entry.HardcoreDead = meta.hardcoreDead;
             entry.PromotedFromAuto = meta.promotedFromAuto;
+            entry.Tag = meta.tag;
             if (TryParseCreated(meta.created, out DateTime created))
             {
                 entry.Created = created;
@@ -445,7 +448,7 @@ internal static class SaveCatalog
     }
 
     internal static SaveEntry CreateAuto(string sourcePath, int slot, SulfurSaveState data,
-        out string error, string name = null)
+        out string error, string name = null, string tag = null)
     {
         error = null;
         try
@@ -462,7 +465,7 @@ internal static class SaveCatalog
             {
                 name = "Auto Backup";
             }
-            return CopySnapshot(sourcePath, slot, SaveKind.Auto, name, data, out error);
+            return CopySnapshot(sourcePath, slot, SaveKind.Auto, name, data, out error, tag: tag);
         }
         catch (Exception ex)
         {
@@ -497,7 +500,7 @@ internal static class SaveCatalog
                 ? entry.Name
                 : "Kept " + entry.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
             SaveEntry promoted = CopySnapshot(entry.FilePath, entry.Slot, SaveKind.Manual, name,
-                data, out error, entry.Created, promotedFromAuto: true);
+                data, out error, entry.Created, promotedFromAuto: true, tag: entry.Tag);
             if (promoted == null)
             {
                 return null;
@@ -549,7 +552,7 @@ internal static class SaveCatalog
         try
         {
             SaveEntry demoted = CopySnapshot(entry.FilePath, entry.Slot, SaveKind.Auto, entry.Name,
-                data, out error, entry.Created, trimAuto: false);
+                data, out error, entry.Created, trimAuto: false, tag: entry.Tag);
             if (demoted == null)
             {
                 return null;
@@ -650,7 +653,7 @@ internal static class SaveCatalog
 
     private static SaveEntry CopySnapshot(string sourcePath, int slot, SaveKind kind, string name,
         SulfurSaveState data, out string error, DateTime? created = null, bool trimAuto = true,
-        bool promotedFromAuto = false)
+        bool promotedFromAuto = false, string tag = null)
     {
         error = null;
         EnsureFolders();
@@ -691,7 +694,8 @@ internal static class SaveCatalog
             Name = name,
             Created = stamp,
             Size = new FileInfo(destination).Length,
-            PromotedFromAuto = promotedFromAuto
+            PromotedFromAuto = promotedFromAuto,
+            Tag = tag
         };
         ApplyData(entry, data);
         SaveMeta(entry, ComputeHash(destination));
@@ -808,6 +812,70 @@ internal static class SaveCatalog
         catch
         {
             return null;
+        }
+    }
+
+    internal static bool IsChurchEnvironment(WorldEnvironmentIds environment)
+    {
+        return environment == WorldEnvironmentIds.None ||
+               environment == WorldEnvironmentIds.ChurchHub;
+    }
+
+    internal static bool IsCurrentLocationChurch()
+    {
+        if (SulfurSaveState.active != null)
+        {
+            return IsChurchEnvironment(SulfurSaveState.active.RESUME_ENVIRONMENT);
+        }
+        if (GameManager.Instance != null && GameManager.Instance.currentEnvironment != null)
+        {
+            return IsChurchEnvironment(GameManager.Instance.currentEnvironment.id);
+        }
+        return false;
+    }
+
+    internal static List<SaveEntry> GetAutoByTag(int slot, string tag)
+    {
+        var result = new List<SaveEntry>();
+        if (string.IsNullOrEmpty(tag))
+        {
+            return result;
+        }
+        foreach (SaveEntry entry in GetAuto())
+        {
+            if (entry.Slot == slot && string.Equals(entry.Tag, tag, StringComparison.Ordinal))
+            {
+                result.Add(entry);
+            }
+        }
+        return result;
+    }
+
+    internal static void DeleteTaggedAutos(int slot, string tag, string keepPath)
+    {
+        foreach (SaveEntry entry in GetAutoByTag(slot, tag))
+        {
+            if (!string.IsNullOrEmpty(keepPath) && PathsEqual(entry.FilePath, keepPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (File.Exists(entry.FilePath))
+                {
+                    File.Delete(entry.FilePath);
+                }
+                if (File.Exists(entry.MetaPath))
+                {
+                    File.Delete(entry.MetaPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("Could not replace automatic backup " +
+                                      entry.FilePath + ": " + ex.Message);
+            }
         }
     }
 
@@ -1041,6 +1109,7 @@ internal static class SaveCatalog
                 version = entry.Version,
                 hardcoreDead = entry.HardcoreDead,
                 promotedFromAuto = entry.PromotedFromAuto,
+                tag = entry.Tag,
                 hash = hash
             };
             File.WriteAllText(temp, JsonUtility.ToJson(meta, true), Encoding.UTF8);

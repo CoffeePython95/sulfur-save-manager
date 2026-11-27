@@ -341,6 +341,7 @@ internal sealed class SaveManagerController : MonoBehaviour
                 }
                 return;
             }
+            auto.ResetChurchVisit(slot);
         }
 
         if (!TryLaunchSlot(slot))
@@ -417,6 +418,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
 
         CloseWindowOnly();
+        auto.ResetChurchVisit(slot);
         menu.LaunchGameForSlot(slot, newSave: false, difficulty: null, cheatsEnabled: null);
         return true;
     }
@@ -502,6 +504,7 @@ internal sealed class SaveManagerController : MonoBehaviour
             }
         }
 
+        auto.ResetChurchVisit(load.TargetSlot);
         Plugin.Log.LogInfo("Starting queued load of slot " + load.TargetSlot + ".");
         menu.LaunchGameForSlot(load.TargetSlot, newSave: false, difficulty: null, cheatsEnabled: null);
     }
