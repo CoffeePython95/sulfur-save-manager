@@ -195,7 +195,7 @@ internal sealed class SaveManagerUI
                         "  -  one backup when the game saves" +
                         "  -  " + (Plugin.AutoBackupMax.Value == 0 ? "all" : Plugin.AutoBackupMax.Value.ToString()) +
                         " auto total  -  unlimited permanent  -  " + manual.Count + " permanent, " + auto.Count + " auto";
-        footerText.text = "F8 open / close   -   Esc close   -   Files: " + SaveCatalog.RootDir;
+        footerText.text = "Save folder: " + SaveCatalog.RootDir;
 
         if (listContent != null)
         {
@@ -380,11 +380,11 @@ internal sealed class SaveManagerUI
         scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
 
         statusText = CreateText(panel, "Status", "", 17f, TextAlignmentOptions.Left, Accent);
-        SetRect(statusText.rectTransform, 32f, 708f, 820f, 26f);
+        SetRect(statusText.rectTransform, 32f, 704f, 1136f, 26f);
 
-        footerText = CreateText(panel, "Footer", "", 14f, TextAlignmentOptions.Right, Muted);
-        SetRect(footerText.rectTransform, 850f, 712f, 318f, 22f);
-        footerText.overflowMode = TextOverflowModes.Ellipsis;
+        footerText = CreateText(panel, "Footer", "", 14f, TextAlignmentOptions.Left, Muted);
+        SetRect(footerText.rectTransform, 32f, 736f, 1136f, 22f);
+        footerText.overflowMode = TextOverflowModes.Overflow;
 
         root.SetActive(false);
     }

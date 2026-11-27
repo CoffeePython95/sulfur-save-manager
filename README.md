@@ -41,8 +41,8 @@ From this repository you can build and install with:
 
 ## Use
 
-- Open with `F8`, the main menu **Load Game** button, or the pause menu
-  **Save Manager** button.
+- Open from the main menu **Load Game** button or the pause menu
+  **Save Manager** button. `F8` is also available as an optional shortcut.
 - The window shows one expandable row per save slot. The whole row is
   clickable; click it to expand or collapse the slot. A row contains the
   current game save and a LOAD button.
