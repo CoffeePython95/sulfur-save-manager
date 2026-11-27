@@ -29,7 +29,7 @@ internal sealed class SaveManagerUI
     private TextMeshProUGUI infoText;
     private TextMeshProUGUI footerText;
     private RectTransform listContent;
-    private ScrollRect scroll;
+    private SmoothScrollRect scroll;
     private TMP_FontAsset font;
     private TMP_InputField activeNameInput;
     private int escapeHandledFrame = -1;
@@ -135,6 +135,10 @@ internal sealed class SaveManagerUI
             activeNameInput = null;
         }
         SetTextCursor(false);
+        if (scroll != null)
+        {
+            scroll.StopSmoothing();
+        }
 
         SaveCatalog.EnsureFolders();
         foreach (GameObject row in rows)
@@ -389,13 +393,16 @@ internal sealed class SaveManagerUI
         ContentSizeFitter fitter = listContent.gameObject.AddComponent<ContentSizeFitter>();
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-        scroll = listRoot.gameObject.AddComponent<ScrollRect>();
+        scroll = listRoot.gameObject.AddComponent<SmoothScrollRect>();
         scroll.content = listContent;
         scroll.viewport = viewport;
         scroll.horizontal = false;
         scroll.vertical = true;
-        scroll.movementType = ScrollRect.MovementType.Clamped;
-        scroll.scrollSensitivity = 40f;
+        scroll.movementType = ScrollRect.MovementType.Elastic;
+        scroll.elasticity = 0.1f;
+        scroll.inertia = true;
+        scroll.decelerationRate = 0.135f;
+        scroll.scrollSensitivity = 30f;
 
         RectTransform scrollbarRect = CreateRect(listRoot, "Scrollbar", new Vector2(1f, 0f),
             new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-3f, 0f), new Vector2(10f, -8f));
@@ -1134,6 +1141,76 @@ internal sealed class SaveManagerUI
         return t.TotalHours >= 1
             ? string.Format("{0}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds)
             : string.Format("{0}:{1:00}", t.Minutes, t.Seconds);
+    }
+}
+
+internal sealed class SmoothScrollRect : ScrollRect
+{
+    private const float SmoothTime = 0.08f;
+
+    private float target = -1f;
+    private float smoothVelocity;
+    private bool dragging;
+
+    internal void StopSmoothing()
+    {
+        target = -1f;
+        smoothVelocity = 0f;
+    }
+
+    public override void OnScroll(PointerEventData eventData)
+    {
+        if (!vertical || content == null || viewport == null)
+        {
+            return;
+        }
+
+        float scrollable = content.rect.height - viewport.rect.height;
+        if (scrollable <= 0f)
+        {
+            return;
+        }
+
+        float delta = eventData.scrollDelta.y * scrollSensitivity;
+        if (Mathf.Abs(delta) < 0.01f)
+        {
+            return;
+        }
+
+        StopMovement();
+        float current = target >= 0f ? target : verticalNormalizedPosition;
+        target = Mathf.Clamp01(current + delta / scrollable);
+    }
+
+    public override void OnBeginDrag(PointerEventData eventData)
+    {
+        dragging = true;
+        StopSmoothing();
+        base.OnBeginDrag(eventData);
+    }
+
+    public override void OnEndDrag(PointerEventData eventData)
+    {
+        dragging = false;
+        base.OnEndDrag(eventData);
+    }
+
+    protected override void LateUpdate()
+    {
+        base.LateUpdate();
+        if (target < 0f || dragging)
+        {
+            return;
+        }
+
+        float next = Mathf.SmoothDamp(verticalNormalizedPosition, target, ref smoothVelocity,
+            SmoothTime, Mathf.Infinity, Time.unscaledDeltaTime);
+        verticalNormalizedPosition = next;
+        if (Mathf.Abs(next - target) <= 0.0005f)
+        {
+            verticalNormalizedPosition = target;
+            StopSmoothing();
+        }
     }
 }
 
