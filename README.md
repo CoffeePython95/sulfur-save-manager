@@ -52,8 +52,14 @@ From this repository you can build and install with:
   Each row is tagged with its type, slot and save time.
 - Loading a save from inside a run uses a full-screen loading cover, so the
   main menu is not shown during the transition.
-- **Create Save** makes a permanent, named save from the current run. Permanent
-  saves are unlimited.
+- **Create Save** makes a permanent save from the current run. Permanent
+  saves are unlimited. New manual and automatic saves are named after the
+  current location when the game exposes one (for example Church or Caves).
+- **Rename** on a manual or automatic save opens a name dialog. Renaming the
+  save does not change its file, only the name shown in the manager. Game-slot
+  rows keep the game's own location-based naming.
+- Existing saves using the old default names are migrated to location names
+  when they are first listed; custom names are left alone.
 - **Keep** promotes an automatic backup to a permanent save so it will not be
   trimmed.
 - **Load** on a slot row loads the current game save. **Load** on a sub-row

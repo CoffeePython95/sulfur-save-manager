@@ -96,6 +96,97 @@ internal static class SaveCatalog
         return last > 0 ? last : 1;
     }
 
+    internal static string CurrentLocationName()
+    {
+        if (GameManager.Instance != null && GameManager.Instance.currentEnvironment != null)
+        {
+            return LocationName(GameManager.Instance.currentEnvironment.id);
+        }
+        if (SulfurSaveState.active != null)
+        {
+            return LocationName(SulfurSaveState.active.RESUME_ENVIRONMENT);
+        }
+        return null;
+    }
+
+    internal static string LocationName(WorldEnvironmentIds environment)
+    {
+        switch (environment)
+        {
+            case WorldEnvironmentIds.None:
+            case WorldEnvironmentIds.ChurchHub: return "Church";
+            case WorldEnvironmentIds.Onboarding:
+            case WorldEnvironmentIds.Onboarding_LoopAround: return "Onboarding";
+            case WorldEnvironmentIds.Act_01_Caves: return "Caves";
+            case WorldEnvironmentIds.Act_01_Shanty: return "Shanty";
+            case WorldEnvironmentIds.Act_01_Sewers: return "Sewers";
+            case WorldEnvironmentIds.Act_01_Hedgemaze:
+            case WorldEnvironmentIds.Act_01_HedgemazeFromChurch: return "Hedgemaze";
+            case WorldEnvironmentIds.Act_01_Dungeon: return "Dungeon";
+            case WorldEnvironmentIds.Act_01_Castle: return "Castle";
+            case WorldEnvironmentIds.Act_02_Forest: return "Forest";
+            case WorldEnvironmentIds.Act_02_Bridge: return "Bridge";
+            case WorldEnvironmentIds.Act_02_Fortress: return "Fortress";
+            case WorldEnvironmentIds.Act_03_Canyon: return "Canyon";
+            case WorldEnvironmentIds.Act_03_Desert: return "Desert";
+            case WorldEnvironmentIds.Act_03_EndChurch: return "End Church";
+            case WorldEnvironmentIds.EndlessMode: return "Endless";
+            case WorldEnvironmentIds.ChallengeEnvironments: return "Challenge";
+            case WorldEnvironmentIds.DLC_01_RobotHeaven_Lower: return "Robot Heaven Lower";
+            case WorldEnvironmentIds.DLC_01_RobotHeaven_Middle: return "Robot Heaven Middle";
+            case WorldEnvironmentIds.DLC_01_RobotHeaven_Upper: return "Robot Heaven Upper";
+            case WorldEnvironmentIds.DLC_01_RobotHeaven_Tower: return "Robot Heaven Tower";
+            default: return null;
+        }
+    }
+
+    internal static bool RenameEntry(SaveEntry entry, string requestedName, out string error)
+    {
+        error = null;
+        if (entry == null || entry.Kind == SaveKind.GameSlot)
+        {
+            error = "Only the save manager's permanent and automatic saves can be renamed.";
+            return false;
+        }
+        if (!File.Exists(entry.FilePath))
+        {
+            error = "This save is no longer present.";
+            return false;
+        }
+
+        string name = string.IsNullOrWhiteSpace(requestedName) ? null : requestedName.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            error = "The save name cannot be empty.";
+            return false;
+        }
+        if (name.Length > 40)
+        {
+            name = name.Substring(0, 40);
+        }
+
+        entry.Name = name;
+        SaveMeta(entry, ComputeHash(entry.FilePath));
+        Plugin.Log.LogInfo("Renamed save " + entry.FilePath + " to '" + entry.Name + "'.");
+        return true;
+    }
+
+    private static bool NeedsLocationName(SaveKind kind, string name)
+    {
+        if (string.IsNullOrEmpty(name))
+        {
+            return true;
+        }
+        if (kind == SaveKind.Auto)
+        {
+            return name == "Auto Backup";
+        }
+        if (kind == SaveKind.Manual)
+        {
+            return name == "Manual Save" || name.StartsWith("Manual 20", StringComparison.Ordinal);
+        }
+        return false;
+    }
     internal static List<SaveEntry> GetGameSlots()
     {
         var result = new List<SaveEntry>();
@@ -196,21 +287,46 @@ internal static class SaveCatalog
         }
 
         // Listings can rely on the sidecar. Validate the actual save before a load.
+        SulfurSaveState data = null;
+        bool saveMeta = false;
         if (meta == null)
         {
-            if (TryReadSave(path, out SulfurSaveState data, out string reason))
+            if (TryReadSave(path, out data, out string reason))
             {
                 ApplyData(entry, data);
-                if (kind != SaveKind.GameSlot)
-                {
-                    SaveMeta(entry, ComputeHash(path));
-                }
+                saveMeta = kind != SaveKind.GameSlot;
             }
             else
             {
                 entry.Valid = false;
                 entry.Error = reason;
             }
+        }
+
+        // Rename old default entries to the location-style names used by the
+        // game, but leave names the user has chosen alone. This is a lazy
+        // one-time migration: once the sidecar is updated the file is not
+        // parsed for naming again.
+        if (kind != SaveKind.GameSlot && entry.Valid && NeedsLocationName(kind, entry.Name))
+        {
+            if (data == null && !TryReadSave(path, out data, out _))
+            {
+                data = null;
+            }
+            if (data != null)
+            {
+                string location = LocationName(data.RESUME_ENVIRONMENT);
+                if (!string.IsNullOrEmpty(location))
+                {
+                    entry.Name = location;
+                    saveMeta = true;
+                }
+            }
+        }
+
+        if (saveMeta)
+        {
+            SaveMeta(entry, ComputeHash(path));
         }
 
         return entry;
@@ -260,9 +376,19 @@ internal static class SaveCatalog
             return null;
         }
 
-        string name = string.IsNullOrWhiteSpace(requestedName)
-            ? "Manual " + DateTime.Now.ToString("yyyy-MM-dd HH:mm")
-            : requestedName.Trim();
+        string location = CurrentLocationName();
+        if (string.IsNullOrEmpty(location))
+        {
+            location = LocationName(data.RESUME_ENVIRONMENT);
+        }
+
+        string name = requestedName == null ? null : requestedName.Trim();
+        if (string.IsNullOrEmpty(name) || NeedsLocationName(SaveKind.Manual, name))
+        {
+            name = !string.IsNullOrEmpty(location)
+                ? location
+                : "Manual " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        }
         if (name.Length > 40)
         {
             name = name.Substring(0, 40);
@@ -290,7 +416,13 @@ internal static class SaveCatalog
         error = null;
         try
         {
-            return CopySnapshot(sourcePath, slot, SaveKind.Auto, "Auto Backup", data, out error);
+            string location = CurrentLocationName();
+            if (string.IsNullOrEmpty(location))
+            {
+                location = LocationName(data.RESUME_ENVIRONMENT);
+            }
+            string name = string.IsNullOrEmpty(location) ? "Auto Backup" : location;
+            return CopySnapshot(sourcePath, slot, SaveKind.Auto, name, data, out error);
         }
         catch (Exception ex)
         {
@@ -319,7 +451,9 @@ internal static class SaveCatalog
             return null;
         }
 
-        string name = "Kept " + entry.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        string name = !string.IsNullOrEmpty(entry.Name) && entry.Name != "Auto Backup"
+            ? entry.Name
+            : "Kept " + entry.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         SaveEntry promoted = CopySnapshot(entry.FilePath, entry.Slot, SaveKind.Manual, name, data, out error, entry.Created);
         if (promoted == null)
         {

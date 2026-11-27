@@ -32,6 +32,10 @@ internal sealed class SaveManagerUI
     private ScrollRect scroll;
     private TMP_FontAsset font;
     private int expandedSlot = -1;
+    private GameObject renameDialog;
+    private TMP_InputField renameInput;
+    private TextMeshProUGUI renameError;
+    private SaveEntry renameTarget;
     private bool built;
 
     internal SaveManagerUI(SaveManagerController controller)
@@ -83,6 +87,11 @@ internal sealed class SaveManagerUI
 
     internal void Close()
     {
+        if (renameDialog != null)
+        {
+            renameDialog.SetActive(false);
+            renameTarget = null;
+        }
         if (root != null)
         {
             root.SetActive(false);
@@ -103,6 +112,10 @@ internal sealed class SaveManagerUI
         footerText = null;
         listContent = null;
         scroll = null;
+        renameDialog = null;
+        renameInput = null;
+        renameError = null;
+        renameTarget = null;
         rows.Clear();
         expandedSlot = -1;
         built = false;
@@ -215,7 +228,16 @@ internal sealed class SaveManagerUI
         }
     }
 
-    private string DefaultSaveName => "Manual " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+    private string DefaultSaveName
+    {
+        get
+        {
+            string location = SaveCatalog.CurrentLocationName();
+            return string.IsNullOrEmpty(location)
+                ? "Manual " + DateTime.Now.ToString("yyyy-MM-dd HH:mm")
+                : location;
+        }
+    }
 
     private static Dictionary<int, List<SaveEntry>> GroupBySlot(List<SaveEntry> entries)
     {
@@ -374,7 +396,94 @@ internal sealed class SaveManagerUI
         SetRect(footerText.rectTransform, 850f, 712f, 318f, 22f);
         footerText.overflowMode = TextOverflowModes.Ellipsis;
 
+        BuildRenameDialog();
         root.SetActive(false);
+    }
+
+    private void BuildRenameDialog()
+    {
+        renameDialog = Stretch(root.transform, "RenameDialog").gameObject;
+        Image dim = renameDialog.AddComponent<Image>();
+        dim.color = new Color(0f, 0f, 0f, 0.72f);
+        dim.raycastTarget = true;
+
+        RectTransform box = CreateRect(renameDialog.transform, "Box", new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(620f, 250f));
+        Image boxImage = box.gameObject.AddComponent<Image>();
+        boxImage.color = Panel;
+        Outline boxOutline = box.gameObject.AddComponent<Outline>();
+        boxOutline.effectColor = new Color(Accent.r, Accent.g, Accent.b, 0.4f);
+        boxOutline.effectDistance = new Vector2(2f, -2f);
+
+        TextMeshProUGUI title = CreateText(box, "Title", "Rename Save", 26f,
+            TextAlignmentOptions.Left, Text);
+        SetRect(title.rectTransform, 28f, 16f, 500f, 36f);
+        title.fontStyle = FontStyles.Bold;
+
+        renameInput = MakeInput(box, 28f, 62f, 564f, 44f);
+        renameInput.onSubmit.AddListener(delegate { ConfirmRename(); });
+
+        renameError = CreateText(box, "Error", "", 15f, TextAlignmentOptions.Left, Danger);
+        SetRect(renameError.rectTransform, 28f, 112f, 564f, 22f);
+
+        MakeButton(box, "Cancel", "CANCEL", 28f, 188f, 180f, 42f,
+            delegate { CloseRenameDialog(); }, PanelLight, 16f);
+        MakeButton(box, "Confirm", "RENAME", 412f, 188f, 180f, 42f, ConfirmRename,
+            Accent, 16f, Background);
+
+        renameDialog.SetActive(false);
+    }
+
+    private void ShowRenameDialog(SaveEntry entry)
+    {
+        if (entry == null || entry.Kind == SaveKind.GameSlot)
+        {
+            return;
+        }
+
+        EnsureBuilt();
+        renameTarget = entry;
+        renameError.text = "";
+        renameInput.text = entry.Name;
+        renameDialog.SetActive(true);
+        renameDialog.transform.SetAsLastSibling();
+        renameInput.ActivateInputField();
+        renameInput.Select();
+    }
+
+    internal bool CloseRenameDialog()
+    {
+        if (renameDialog == null || !renameDialog.activeSelf)
+        {
+            return false;
+        }
+
+        renameDialog.SetActive(false);
+        renameTarget = null;
+        if (renameError != null)
+        {
+            renameError.text = "";
+        }
+        return true;
+    }
+
+    private void ConfirmRename()
+    {
+        if (renameTarget == null)
+        {
+            return;
+        }
+
+        if (!controller.RenameSave(renameTarget, renameInput.text, out string error))
+        {
+            renameError.text = error ?? "Could not rename the save.";
+            return;
+        }
+
+        string newName = renameTarget.Name;
+        CloseRenameDialog();
+        SetStatus("Renamed save to '" + newName + "'.", false);
+        Refresh();
     }
 
     private void AddEmptyRow(string message)
@@ -494,7 +603,7 @@ internal sealed class SaveManagerUI
         accentImage.color = entry.Kind == SaveKind.Auto ? Muted : Accent;
         accentImage.raycastTarget = false;
 
-        string titleText = entry.Kind == SaveKind.Auto ? "Auto Backup" : entry.Name;
+        string titleText = entry.Name;
         TextMeshProUGUI title = CreateText(row, "Name", titleText, 19f, TextAlignmentOptions.Left,
             entry.Valid ? Text : Danger);
         SetRect(title.rectTransform, 44f, 6f, 470f, 28f);
@@ -511,8 +620,13 @@ internal sealed class SaveManagerUI
 
         TextMeshProUGUI infoLabel = CreateText(row, "Info", info, 14f, TextAlignmentOptions.Left,
             entry.Valid ? Muted : Danger);
-        SetRect(infoLabel.rectTransform, 44f, 34f, 600f, 22f);
+        SetRect(infoLabel.rectTransform, 44f, 34f, 580f, 22f);
         infoLabel.overflowMode = TextOverflowModes.Ellipsis;
+
+        float renameX = entry.Kind == SaveKind.Auto ? -320f : -216f;
+        Button rename = MakeButton(row, "Rename", "RENAME", renameX, 14f, 96f, 38f,
+            delegate { ShowRenameDialog(entry); }, PanelLight, 14f, Accent);
+        AnchorRight(rename.GetComponent<RectTransform>(), renameX, 0f, 96f, 38f);
 
         if (entry.Kind == SaveKind.Auto && entry.Valid)
         {

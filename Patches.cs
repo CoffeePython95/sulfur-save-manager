@@ -50,7 +50,7 @@ internal static class EscapeClosePatch
             return true;
         }
 
-        controller.Close();
+        controller.CloseEscape();
         return false;
     }
 }

@@ -129,7 +129,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         {
             return;
         }
-        Close();
+        CloseEscape();
     }
 
     internal void Open(bool focusCurrentSlot)
@@ -179,6 +179,21 @@ internal sealed class SaveManagerController : MonoBehaviour
     internal void OpenFromPause()
     {
         Open(focusCurrentSlot: true);
+    }
+
+    internal void CloseEscape()
+    {
+        if (!open)
+        {
+            return;
+        }
+
+        if (ui != null && ui.CloseRenameDialog())
+        {
+            return;
+        }
+
+        Close();
     }
 
     internal void Close()
@@ -330,6 +345,11 @@ internal sealed class SaveManagerController : MonoBehaviour
                 ui.SetStatus("Loading slot " + slot + "...", false);
             }
         }
+    }
+
+    internal bool RenameSave(SaveEntry entry, string newName, out string error)
+    {
+        return SaveCatalog.RenameEntry(entry, newName, out error);
     }
 
     internal void PromoteSave(SaveEntry entry)
