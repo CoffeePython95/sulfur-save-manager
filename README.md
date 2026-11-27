@@ -11,8 +11,9 @@ backups and safe loading.
   one every 5 minutes by default, because the game saves frequently during
   normal play. In Church, only a **Church entry** snapshot and one rolling
   **Church** snapshot are kept per visit; later Church saves replace the
-  rolling one. Old backups are trimmed to 25 in total; permanent saves are
-  unlimited.
+  rolling one, and a separate **Church checkpoint** is added every 5 minutes.
+  All of these timers and limits are tracked per save slot. Old backups are
+  trimmed to 25 in total; permanent saves are unlimited.
 - **Load from the menu** - a new **Load Game** entry on the main menu opens the
   save manager without starting a new run.
 - **Load from the pause menu** - a **Save Manager** button is added to the pause
@@ -65,9 +66,10 @@ From this repository you can build and install with:
   rows keep the game's own location-based naming.
 - Automatic backups have a wide white keep button on the left. Its check
   symbol appears only while hovering; click it to keep the backup permanently.
-  In Church, the first snapshot of the visit is labelled **Church entry** and
-  the latest state is a single **Church** snapshot that is replaced as the hub
-  saves. Leaving and re-entering Church starts a fresh pair.
+  In Church, the first snapshot of the visit is labelled **Church entry**, the
+  latest state is a single **Church** snapshot that is replaced as the hub
+  saves, and a **Church checkpoint** is added every 5 minutes. Leaving and
+  re-entering Church starts a fresh set.
 - Pressed-in states are thin non-interactive strips: a thin gold strip means
   the save is permanent, and a thin pale-red strip means the remove side is
   inactive. The indicator strips touch the save bar on both sides.
@@ -114,7 +116,7 @@ Mod files:
 | General | ToggleKey | F8 | Key that opens the window. |
 | General | Notify | true | Show small in-game save notifications. |
 | AutoBackup | Enabled | true | Snapshot the save when the game writes it. |
-| AutoBackup | MinIntervalMinutes | 5 | Minimum minutes between snapshots of the same slot (0 = every game save). |
+| AutoBackup | MinIntervalMinutes | 5 | Per-slot snapshot interval and Church checkpoint interval (0 = every save, no Church checkpoints). |
 | AutoBackup | MaxAuto | 25 | Automatic snapshots kept in total (0 = unlimited). |
 | QuitToMenu | PreserveRun | true | Keep the run/inventory when quitting to the menu. |
 

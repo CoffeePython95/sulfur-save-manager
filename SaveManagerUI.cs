@@ -216,9 +216,12 @@ internal sealed class SaveManagerUI
         string cadence = interval > 0
             ? "at most every " + interval + " min"
             : "one per game save";
+        string churchInfo = interval > 0
+            ? "entry + rolling + " + interval + "-min checkpoint"
+            : "entry + rolling";
         infoText.text = "Autosave: " + (Plugin.AutoBackupEnabled.Value ? "ON" : "OFF") +
                         "  -  " + cadence +
-                        "  -  Church: entry + rolling" +
+                        "  -  Church: " + churchInfo +
                         "  -  " + (Plugin.AutoBackupMax.Value == 0 ? "all" : Plugin.AutoBackupMax.Value.ToString()) +
                         " auto total  -  unlimited permanent  -  " + manual.Count + " permanent, " + auto.Count + " auto";
         footerText.text = "Save folder: " + SaveCatalog.RootDir;
@@ -357,6 +360,7 @@ internal sealed class SaveManagerUI
 
         infoText = CreateText(panel, "Info", "", 16f, TextAlignmentOptions.Left, Muted);
         SetRect(infoText.rectTransform, 32f, 148f, 1136f, 24f);
+        infoText.overflowMode = TextOverflowModes.Ellipsis;
 
         RectTransform listRoot = CreateRect(panel, "List", new Vector2(0f, 1f), new Vector2(1f, 1f),
             new Vector2(0.5f, 1f), new Vector2(0f, -178f), new Vector2(-64f, 520f));

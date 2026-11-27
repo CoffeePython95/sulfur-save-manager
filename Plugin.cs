@@ -37,7 +37,7 @@ public sealed class Plugin : BaseUnityPlugin
 
         AutoBackupEnabled = Config.Bind("AutoBackup", "Enabled", true, "Snapshot the active save when the game writes it.");
         AutoBackupMinInterval = Config.Bind("AutoBackup", "MinIntervalMinutes", 5,
-            new ConfigDescription("Minimum minutes between automatic snapshots of the same slot. 0 snapshots every game save.",
+            new ConfigDescription("Minimum minutes between normal snapshots and Church checkpoints for the same slot. 0 snapshots every game save and disables Church checkpoints.",
                 new AcceptableValueRange<int>(0, 1440)));
         AutoBackupMax = Config.Bind("AutoBackup", "MaxAuto", 25, new ConfigDescription("How many automatic snapshots to keep in total. 0 keeps all.", new AcceptableValueRange<int>(0, 500)));
 

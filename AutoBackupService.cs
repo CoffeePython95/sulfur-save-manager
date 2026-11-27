@@ -11,11 +11,13 @@ internal sealed class AutoBackupService
     private const float DebounceSeconds = 2f;
     private const string ChurchEntryTag = "church-entry";
     private const string ChurchRollingTag = "church-rolling";
+    private const string ChurchCheckpointTag = "church-checkpoint";
 
     private readonly Dictionary<int, float> pending = new Dictionary<int, float>();
     private readonly Dictionary<int, bool> pendingChurch = new Dictionary<int, bool>();
     private readonly Dictionary<int, bool> churchActive = new Dictionary<int, bool>();
     private readonly Dictionary<int, bool> churchNewVisit = new Dictionary<int, bool>();
+    private readonly Dictionary<int, float> churchNextCheckpoint = new Dictionary<int, float>();
     private bool initialized;
 
     internal void Initialize()
@@ -27,24 +29,24 @@ internal sealed class AutoBackupService
         }
 
         initialized = true;
-        for (int slot = 1; slot <= SulfurSaveState.MAX_SLOTS; slot++)
-        {
-            string path = SulfurSaveState.GetSlotFilePath(slot);
-            if (!File.Exists(path))
-            {
-                continue;
-            }
 
+        // Only the playthrough slot that was last active needs a startup
+        // safety snapshot. Other slots get one on their next game write.
+        int slot = SaveCatalog.CurrentSlotOrLast();
+        string path = SulfurSaveState.GetSlotFilePath(slot);
+        if (File.Exists(path))
+        {
             if (!SaveCatalog.HasAutoForSlot(slot))
             {
                 BackupNow(slot);
-                continue;
             }
-
-            string hash = SaveCatalog.ComputeHash(path);
-            if (!string.IsNullOrEmpty(hash) && SaveCatalog.LatestAutoHash(slot) != hash)
+            else
             {
-                BackupNow(slot);
+                string hash = SaveCatalog.ComputeHash(path);
+                if (!string.IsNullOrEmpty(hash) && SaveCatalog.LatestAutoHash(slot) != hash)
+                {
+                    BackupNow(slot);
+                }
             }
         }
 
@@ -107,6 +109,7 @@ internal sealed class AutoBackupService
         pendingChurch.Remove(slot);
         churchActive[slot] = false;
         churchNewVisit[slot] = true;
+        churchNextCheckpoint.Remove(slot);
     }
 
     internal void RequestBackup(int slot)
@@ -128,6 +131,7 @@ internal sealed class AutoBackupService
         if (!church)
         {
             churchNewVisit.Remove(slot);
+            churchNextCheckpoint.Remove(slot);
         }
         churchActive[slot] = church;
         pendingChurch[slot] = church;
@@ -199,6 +203,7 @@ internal sealed class AutoBackupService
 
         churchActive[slot] = false;
         churchNewVisit.Remove(slot);
+        churchNextCheckpoint.Remove(slot);
 
         if (!string.IsNullOrEmpty(hash) && SaveCatalog.LatestAutoHash(slot) == hash)
         {
@@ -223,6 +228,7 @@ internal sealed class AutoBackupService
         // adding a new file for every write.
         var entries = new List<SaveEntry>();
         var rollings = new List<SaveEntry>();
+        var checkpoints = new List<SaveEntry>();
         SaveEntry latest = null;
         foreach (SaveEntry candidate in SaveCatalog.GetAuto())
         {
@@ -242,14 +248,20 @@ internal sealed class AutoBackupService
             {
                 rollings.Add(candidate);
             }
+            else if (string.Equals(candidate.Tag, ChurchCheckpointTag, StringComparison.Ordinal))
+            {
+                checkpoints.Add(candidate);
+            }
         }
+
+        float checkpointInterval = CheckpointIntervalSeconds();
 
         bool newVisit = churchNewVisit.TryGetValue(slot, out bool flagged) && flagged;
         if (!newVisit && latest != null && !IsChurchTag(latest.Tag))
         {
             newVisit = true;
         }
-        if (!newVisit && entries.Count == 0 && rollings.Count == 0)
+        if (!newVisit && entries.Count == 0 && rollings.Count == 0 && checkpoints.Count == 0)
         {
             newVisit = true;
         }
@@ -264,11 +276,20 @@ internal sealed class AutoBackupService
                 return false;
             }
 
-            // Drop the previous visit's pair after the new entry is safely on disk.
+            // Drop the previous visit's snapshots after the new entry is safe.
             SaveCatalog.DeleteTaggedAutos(slot, ChurchEntryTag, entry.FilePath);
             SaveCatalog.DeleteTaggedAutos(slot, ChurchRollingTag, null);
+            SaveCatalog.DeleteTaggedAutos(slot, ChurchCheckpointTag, null);
             churchNewVisit[slot] = false;
             churchActive[slot] = true;
+            if (checkpointInterval > 0f)
+            {
+                churchNextCheckpoint[slot] = Time.unscaledTime + checkpointInterval;
+            }
+            else
+            {
+                churchNextCheckpoint.Remove(slot);
+            }
             OnSnapshotCreated(slot, entry);
             return true;
         }
@@ -294,8 +315,29 @@ internal sealed class AutoBackupService
         SaveCatalog.DeleteTaggedAutos(slot, ChurchEntryTag, entries[0].FilePath);
 
         SaveMeta latestMeta = latest != null ? SaveCatalog.LoadMeta(latest.FilePath) : null;
-        if (!string.IsNullOrEmpty(hash) && latestMeta != null &&
-            string.Equals(latestMeta.hash, hash, StringComparison.OrdinalIgnoreCase))
+        bool sameContent = !string.IsNullOrEmpty(hash) && latestMeta != null &&
+                           string.Equals(latestMeta.hash, hash, StringComparison.OrdinalIgnoreCase);
+
+        if (checkpointInterval > 0f && ChurchCheckpointDue(slot, entries, checkpoints))
+        {
+            churchNextCheckpoint[slot] = Time.unscaledTime + checkpointInterval;
+            if (sameContent)
+            {
+                return false;
+            }
+
+            SaveEntry checkpoint = SaveCatalog.CreateAuto(path, slot, data, out string checkpointError,
+                "Church checkpoint", ChurchCheckpointTag);
+            if (checkpoint == null)
+            {
+                Plugin.Log.LogWarning("Church checkpoint failed for slot " + slot + ": " + checkpointError);
+                return false;
+            }
+            OnSnapshotCreated(slot, checkpoint);
+            return true;
+        }
+
+        if (sameContent)
         {
             return false;
         }
@@ -313,10 +355,42 @@ internal sealed class AutoBackupService
         return true;
     }
 
+    private static float CheckpointIntervalSeconds()
+    {
+        int minutes = Plugin.AutoBackupMinInterval != null ? Plugin.AutoBackupMinInterval.Value : 5;
+        return minutes > 0 ? minutes * 60f : 0f;
+    }
+
+    private bool ChurchCheckpointDue(int slot, List<SaveEntry> entries, List<SaveEntry> checkpoints)
+    {
+        float interval = CheckpointIntervalSeconds();
+        if (interval <= 0f)
+        {
+            return false;
+        }
+
+        float now = Time.unscaledTime;
+        if (!churchNextCheckpoint.TryGetValue(slot, out float next))
+        {
+            DateTime baseTime = entries.Count > 0 ? entries[0].Created : DateTime.Now;
+            if (checkpoints.Count > 0 && checkpoints[0].Created > baseTime)
+            {
+                baseTime = checkpoints[0].Created;
+            }
+            double elapsed = Math.Max(0.0, (DateTime.Now - baseTime).TotalSeconds);
+            next = elapsed < interval
+                ? now + (float)(interval - elapsed)
+                : now;
+            churchNextCheckpoint[slot] = next;
+        }
+        return now >= next;
+    }
+
     private static bool IsChurchTag(string tag)
     {
         return string.Equals(tag, ChurchEntryTag, StringComparison.Ordinal) ||
-               string.Equals(tag, ChurchRollingTag, StringComparison.Ordinal);
+               string.Equals(tag, ChurchRollingTag, StringComparison.Ordinal) ||
+               string.Equals(tag, ChurchCheckpointTag, StringComparison.Ordinal);
     }
 
     private static void OnSnapshotCreated(int slot, SaveEntry entry)
