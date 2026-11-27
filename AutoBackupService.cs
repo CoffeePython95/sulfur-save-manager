@@ -19,6 +19,8 @@ internal sealed class AutoBackupService
     private readonly Dictionary<int, bool> churchNewVisit = new Dictionary<int, bool>();
     private readonly Dictionary<int, float> churchNextCheckpoint = new Dictionary<int, float>();
     private readonly Dictionary<int, string> lastLocation = new Dictionary<int, string>();
+    private readonly Dictionary<int, string> forcedLocation = new Dictionary<int, string>();
+    private readonly Dictionary<int, float> forcedLocationAt = new Dictionary<int, float>();
     private readonly Dictionary<int, bool> pendingForced = new Dictionary<int, bool>();
     private bool initialized;
 
@@ -116,6 +118,8 @@ internal sealed class AutoBackupService
         churchNewVisit[slot] = true;
         churchNextCheckpoint.Remove(slot);
         lastLocation.Remove(slot);
+        forcedLocation.Remove(slot);
+        forcedLocationAt.Remove(slot);
     }
 
     internal void RequestBackup(int slot)
@@ -150,15 +154,29 @@ internal sealed class AutoBackupService
                 !string.Equals(previous, location, StringComparison.Ordinal))
             {
                 locationChanged = true;
+                Plugin.Log.LogInfo("Location changed for slot " + slot + ": " +
+                                   previous + " -> " + location + "; forcing a snapshot.");
             }
             lastLocation[slot] = location;
         }
+        if (locationChanged)
+        {
+            forcedLocation[slot] = location;
+            forcedLocationAt[slot] = Time.realtimeSinceStartup;
+        }
+        if (forcedLocation.ContainsKey(slot) &&
+            Time.realtimeSinceStartup - forcedLocationAt[slot] > 120f)
+        {
+            forcedLocation.Remove(slot);
+            forcedLocationAt.Remove(slot);
+        }
         bool wasForced = pendingForced.TryGetValue(slot, out bool existingForce) && existingForce;
-        pendingForced[slot] = locationChanged || wasForced;
+        bool mustForce = locationChanged || forcedLocation.ContainsKey(slot) || wasForced;
+        pendingForced[slot] = mustForce;
 
         float now = Time.unscaledTime;
         float due = now + DebounceSeconds;
-        if (!church && !pendingForced[slot])
+        if (!church && !mustForce)
         {
             float wait = ThrottleWaitSeconds(slot);
             if (wait > 0f)
@@ -216,6 +234,15 @@ internal sealed class AutoBackupService
         }
 
         string hash = SaveCatalog.ComputeHash(path);
+        string dataLocation = SaveCatalog.LocationName(data.RESUME_ENVIRONMENT);
+        if (!string.IsNullOrEmpty(dataLocation) &&
+            forcedLocation.TryGetValue(slot, out string requestedLocation) &&
+            string.Equals(requestedLocation, dataLocation, StringComparison.Ordinal))
+        {
+            forcedLocation.Remove(slot);
+            forcedLocationAt.Remove(slot);
+        }
+
         if (SaveCatalog.IsChurchEnvironment(data.RESUME_ENVIRONMENT))
         {
             return TryBackupChurch(slot, path, data, hash);
