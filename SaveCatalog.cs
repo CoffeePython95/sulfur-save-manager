@@ -125,15 +125,6 @@ internal static class SaveCatalog
         return LoadFolder(AutoDir, SaveKind.Auto);
     }
 
-    internal static List<SaveEntry> GetAllSaves()
-    {
-        var result = new List<SaveEntry>();
-        result.AddRange(GetManual());
-        result.AddRange(GetAuto());
-        result.Sort((a, b) => b.Created.CompareTo(a.Created));
-        return result;
-    }
-
     private static List<SaveEntry> LoadFolder(string folder, SaveKind kind)
     {
         var result = new List<SaveEntry>();

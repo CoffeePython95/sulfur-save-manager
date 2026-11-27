@@ -43,17 +43,18 @@ From this repository you can build and install with:
 
 - Open with `F8`, the main menu **Load Game** button, or the pause menu
   **Save Manager** button.
-- **Game Slots** loads one of the game's five built-in slots.
-- **All Saves** combines manual saves and automatic backups, newest first. Each
-  row is tagged with its type, slot and save time.
+- The window shows one expandable row per save slot. A row contains the current
+  game save, a LOAD button and a SHOW/HIDE toggle.
+- Expanding a slot lists its manual saves and automatic backups, newest first.
+  Each row is tagged with its type, slot and save time.
 - **Create Save** makes a permanent, named save from the current run. Permanent
   saves are unlimited.
 - **Keep** promotes an automatic backup to a permanent save so it will not be
   trimmed.
-- **Load** replaces the target slot's save (the current file is snapshotted
-  first). From inside a run it saves the current state, returns to the menu and
-  continues into the selected save automatically. The selected file is staged
-  before this happens, so trimming auto backups cannot invalidate the load.
+- **Load** on a slot row loads the current game save. **Load** on a sub-row
+  loads that manual/auto snapshot. From inside a run the manager saves and
+  returns to the menu first; the selected file is staged before that happens,
+  so trimming auto backups cannot invalidate the load.
 - **Delete** moves manual/auto saves to the mod's trash folder. Game slots
   must be deleted from the game's own save selector.
 

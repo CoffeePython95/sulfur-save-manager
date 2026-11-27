@@ -117,7 +117,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         Close();
     }
 
-    internal void Open(bool preferAllSaves)
+    internal void Open(bool focusCurrentSlot)
     {
         if (open)
         {
@@ -152,18 +152,18 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
 
         open = true;
-        ui.Open(preferAllSaves);
+        ui.Open(focusCurrentSlot);
         Plugin.Log.LogInfo("Save manager opened.");
     }
 
     internal void OpenFromMenu()
     {
-        Open(preferAllSaves: false);
+        Open(focusCurrentSlot: false);
     }
 
     internal void OpenFromPause()
     {
-        Open(preferAllSaves: true);
+        Open(focusCurrentSlot: true);
     }
 
     internal void Close()

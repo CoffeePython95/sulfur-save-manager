@@ -8,18 +8,12 @@ using UnityEngine.UI;
 
 namespace SulfurSaveManager;
 
-internal enum SaveTab
-{
-    GameSlots,
-    AllSaves
-}
-
 internal sealed class SaveManagerUI
 {
     private static readonly Color Background = new Color(0.055f, 0.055f, 0.065f, 1f);
     private static readonly Color Panel = new Color(0.085f, 0.085f, 0.10f, 1f);
     private static readonly Color PanelLight = new Color(0.14f, 0.14f, 0.16f, 1f);
-    private static readonly Color Row = new Color(0.115f, 0.115f, 0.135f, 1f);
+    private static readonly Color Row = new Color(0.12f, 0.12f, 0.14f, 1f);
     private static readonly Color RowAlt = new Color(0.095f, 0.095f, 0.115f, 1f);
     private static readonly Color Text = new Color(0.92f, 0.92f, 0.90f, 1f);
     private static readonly Color Muted = new Color(0.62f, 0.62f, 0.62f, 1f);
@@ -36,9 +30,8 @@ internal sealed class SaveManagerUI
     private TextMeshProUGUI footerText;
     private RectTransform listContent;
     private ScrollRect scroll;
-    private Button[] tabButtons;
     private TMP_FontAsset font;
-    private SaveTab tab = SaveTab.GameSlots;
+    private int expandedSlot = -1;
     private bool built;
 
     internal SaveManagerUI(SaveManagerController controller)
@@ -49,7 +42,7 @@ internal sealed class SaveManagerUI
     internal bool IsVisible => root != null && root.activeSelf;
     internal bool IsBuilt => built;
 
-    internal void Open(bool preferAllSaves)
+    internal void Open(bool focusCurrentSlot)
     {
         try
         {
@@ -61,18 +54,22 @@ internal sealed class SaveManagerUI
 
             root.SetActive(true);
             root.transform.SetAsLastSibling();
-            tab = preferAllSaves ? SaveTab.AllSaves : SaveTab.GameSlots;
+            expandedSlot = focusCurrentSlot && SulfurSaveState.active != null
+                ? SulfurSaveState.active.slotIndex
+                : FindLatestSlot();
+
             if (nameInput != null && string.IsNullOrWhiteSpace(nameInput.text))
             {
                 nameInput.text = DefaultSaveName;
             }
+
             Refresh();
             Canvas.ForceUpdateCanvases();
             if (scroll != null)
             {
                 scroll.verticalNormalizedPosition = 1f;
             }
-            SetStatus("Choose a save to load, or create a snapshot of the current run.", false);
+            SetStatus("Expand a slot to see its manual saves and automatic backups.", false);
         }
         catch (Exception ex)
         {
@@ -106,8 +103,8 @@ internal sealed class SaveManagerUI
         footerText = null;
         listContent = null;
         scroll = null;
-        tabButtons = null;
         rows.Clear();
+        expandedSlot = -1;
         built = false;
     }
 
@@ -129,39 +126,72 @@ internal sealed class SaveManagerUI
         }
         rows.Clear();
 
-        UpdateTabVisuals();
+        List<SaveEntry> gameSlots = SaveCatalog.GetGameSlots();
+        List<SaveEntry> manual = SaveCatalog.GetManual();
+        List<SaveEntry> auto = SaveCatalog.GetAuto();
+        Dictionary<int, List<SaveEntry>> manualBySlot = GroupBySlot(manual);
+        Dictionary<int, List<SaveEntry>> autoBySlot = GroupBySlot(auto);
 
-        List<SaveEntry> entries;
-        switch (tab)
+        var slotIds = new SortedSet<int>();
+        foreach (SaveEntry entry in gameSlots)
         {
-            case SaveTab.AllSaves:
-                entries = SaveCatalog.GetAllSaves();
-                break;
-            default:
-                entries = SaveCatalog.GetGameSlots();
-                break;
+            slotIds.Add(entry.Slot);
+        }
+        foreach (int slot in manualBySlot.Keys)
+        {
+            slotIds.Add(slot);
+        }
+        foreach (int slot in autoBySlot.Keys)
+        {
+            slotIds.Add(slot);
         }
 
-        if (entries.Count == 0)
+        if (expandedSlot > 0 && !slotIds.Contains(expandedSlot))
         {
-            AddEmptyRow(tab == SaveTab.GameSlots
-                ? "No game slots yet. Start a run first."
-                : "No saves yet. Autosaves appear when the game saves; use Create Save to keep one.");
+            expandedSlot = -1;
+        }
+
+        if (slotIds.Count == 0)
+        {
+            AddEmptyRow("No saves yet. Start a run, or use Create Save.");
         }
         else
         {
-            foreach (SaveEntry entry in entries)
+            foreach (int slot in slotIds)
             {
-                AddRow(entry);
+                SaveEntry gameSlot = gameSlots.Find(delegate(SaveEntry s) { return s.Slot == slot; });
+                List<SaveEntry> manuals = GetList(manualBySlot, slot);
+                List<SaveEntry> autos = GetList(autoBySlot, slot);
+                AddSlotHeaderRow(slot, gameSlot, manuals, autos);
+
+                if (expandedSlot != slot)
+                {
+                    continue;
+                }
+
+                var entries = new List<SaveEntry>(manuals.Count + autos.Count);
+                entries.AddRange(manuals);
+                entries.AddRange(autos);
+                entries.Sort(delegate(SaveEntry a, SaveEntry b) { return b.Created.CompareTo(a.Created); });
+
+                if (entries.Count == 0)
+                {
+                    AddEmptySubRow(slot);
+                }
+                else
+                {
+                    foreach (SaveEntry entry in entries)
+                    {
+                        AddSaveRow(entry);
+                    }
+                }
             }
         }
 
-        int manual = SaveCatalog.GetManual().Count;
-        int auto = SaveCatalog.GetAuto().Count;
         infoText.text = "Autosave: " + (Plugin.AutoBackupEnabled.Value ? "ON" : "OFF") +
                         "  -  one backup when the game saves" +
                         "  -  " + (Plugin.AutoBackupMax.Value == 0 ? "all" : Plugin.AutoBackupMax.Value.ToString()) +
-                        " auto kept total  -  unlimited permanent  -  " + manual + " permanent, " + auto + " auto";
+                        " auto total  -  unlimited permanent  -  " + manual.Count + " permanent, " + auto.Count + " auto";
         footerText.text = "F8 open / close   -   Esc close   -   Files: " + SaveCatalog.RootDir;
 
         if (listContent != null)
@@ -186,6 +216,48 @@ internal sealed class SaveManagerUI
     }
 
     private string DefaultSaveName => "Manual " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+
+    private static Dictionary<int, List<SaveEntry>> GroupBySlot(List<SaveEntry> entries)
+    {
+        var result = new Dictionary<int, List<SaveEntry>>();
+        foreach (SaveEntry entry in entries)
+        {
+            if (!result.TryGetValue(entry.Slot, out List<SaveEntry> list))
+            {
+                list = new List<SaveEntry>();
+                result[entry.Slot] = list;
+            }
+            list.Add(entry);
+        }
+        return result;
+    }
+
+    private static List<SaveEntry> GetList(Dictionary<int, List<SaveEntry>> map, int slot)
+    {
+        return map.TryGetValue(slot, out List<SaveEntry> list) ? list : new List<SaveEntry>();
+    }
+
+    private int FindLatestSlot()
+    {
+        DateTime newest = DateTime.MinValue;
+        int slot = -1;
+        AddLatest(SaveCatalog.GetGameSlots(), ref newest, ref slot);
+        AddLatest(SaveCatalog.GetManual(), ref newest, ref slot);
+        AddLatest(SaveCatalog.GetAuto(), ref newest, ref slot);
+        return slot;
+    }
+
+    private static void AddLatest(List<SaveEntry> entries, ref DateTime newest, ref int slot)
+    {
+        foreach (SaveEntry entry in entries)
+        {
+            if (entry.Created >= newest)
+            {
+                newest = entry.Created;
+                slot = entry.Slot;
+            }
+        }
+    }
 
     private void EnsureBuilt()
     {
@@ -246,7 +318,7 @@ internal sealed class SaveManagerUI
         title.fontStyle = FontStyles.Bold;
 
         TextMeshProUGUI subtitle = CreateText(panel, "Subtitle",
-            "Manual saves, automatic backups and safe loading", 17f, TextAlignmentOptions.Left, Muted);
+            "Save slots with manual saves and automatic backups", 17f, TextAlignmentOptions.Left, Muted);
         SetRect(subtitle.rectTransform, 32f, 58f, 760f, 24f);
 
         Button close = MakeButton(panel, "Close", "X", 1144f, 16f, 42f, 42f, Close,
@@ -262,17 +334,11 @@ internal sealed class SaveManagerUI
         MakeButton(panel, "Folder", "OPEN FOLDER", 946f, 90f, 190f, 44f,
             SaveCatalog.OpenFolder, PanelLight, 16f);
 
-        tabButtons = new Button[2];
-        tabButtons[0] = MakeButton(panel, "TabSlots", "GAME SLOTS", 32f, 148f, 190f, 40f,
-            delegate { SetTab(SaveTab.GameSlots); }, PanelLight, 16f);
-        tabButtons[1] = MakeButton(panel, "TabAllSaves", "ALL SAVES", 230f, 148f, 190f, 40f,
-            delegate { SetTab(SaveTab.AllSaves); }, PanelLight, 16f);
-
         infoText = CreateText(panel, "Info", "", 16f, TextAlignmentOptions.Left, Muted);
-        SetRect(infoText.rectTransform, 32f, 196f, 1136f, 24f);
+        SetRect(infoText.rectTransform, 32f, 148f, 1136f, 24f);
 
         RectTransform listRoot = CreateRect(panel, "List", new Vector2(0f, 1f), new Vector2(1f, 1f),
-            new Vector2(0.5f, 1f), new Vector2(0f, -228f), new Vector2(-64f, 470f));
+            new Vector2(0.5f, 1f), new Vector2(0f, -178f), new Vector2(-64f, 520f));
         listRoot.offsetMin = new Vector2(32f, listRoot.offsetMin.y);
         listRoot.offsetMax = new Vector2(-32f, listRoot.offsetMax.y);
         Image listBackground = listRoot.gameObject.AddComponent<Image>();
@@ -280,7 +346,7 @@ internal sealed class SaveManagerUI
 
         RectTransform viewport = Stretch(listRoot, "Viewport");
         viewport.offsetMin = new Vector2(1f, 1f);
-        viewport.offsetMax = new Vector2(-1f, -1f);
+        viewport.offsetMax = new Vector2(-14f, -1f);
         viewport.gameObject.AddComponent<RectMask2D>();
 
         listContent = CreateRect(viewport, "Content", new Vector2(0f, 1f), new Vector2(1f, 1f),
@@ -306,6 +372,23 @@ internal sealed class SaveManagerUI
         scroll.movementType = ScrollRect.MovementType.Clamped;
         scroll.scrollSensitivity = 40f;
 
+        RectTransform scrollbarRect = CreateRect(listRoot, "Scrollbar", new Vector2(1f, 0f),
+            new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-3f, 0f), new Vector2(10f, -8f));
+        Image scrollbarBackground = scrollbarRect.gameObject.AddComponent<Image>();
+        scrollbarBackground.color = new Color(0.06f, 0.06f, 0.07f, 1f);
+        Scrollbar scrollbar = scrollbarRect.gameObject.AddComponent<Scrollbar>();
+        RectTransform slidingArea = Stretch(scrollbarRect, "Sliding Area");
+        slidingArea.offsetMin = new Vector2(2f, 2f);
+        slidingArea.offsetMax = new Vector2(-2f, -2f);
+        RectTransform handle = Stretch(slidingArea, "Handle");
+        Image handleImage = handle.gameObject.AddComponent<Image>();
+        handleImage.color = new Color(0.45f, 0.42f, 0.30f, 1f);
+        scrollbar.handleRect = handle;
+        scrollbar.targetGraphic = handleImage;
+        scrollbar.direction = Scrollbar.Direction.BottomToTop;
+        scroll.verticalScrollbar = scrollbar;
+        scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+
         statusText = CreateText(panel, "Status", "", 17f, TextAlignmentOptions.Left, Accent);
         SetRect(statusText.rectTransform, 32f, 708f, 820f, 26f);
 
@@ -314,7 +397,6 @@ internal sealed class SaveManagerUI
         footerText.overflowMode = TextOverflowModes.Ellipsis;
 
         root.SetActive(false);
-        SetTab(SaveTab.GameSlots);
     }
 
     private void AddEmptyRow(string message)
@@ -329,23 +411,125 @@ internal sealed class SaveManagerUI
         rows.Add(row.gameObject);
     }
 
-    private void AddRow(SaveEntry entry)
+    private void AddSlotHeaderRow(int slot, SaveEntry gameSlot, List<SaveEntry> manuals, List<SaveEntry> autos)
+    {
+        int index = rows.Count;
+        RectTransform row = CreateRect(listContent, "Slot_" + slot, new Vector2(0f, 1f), new Vector2(1f, 1f),
+            new Vector2(0.5f, 1f), Vector2.zero, Vector2.zero);
+        LayoutElement element = row.gameObject.AddComponent<LayoutElement>();
+        element.minHeight = 78f;
+        element.preferredHeight = 78f;
+        element.flexibleWidth = 1f;
+
+        Image background = row.gameObject.AddComponent<Image>();
+        background.color = index % 2 == 0 ? PanelLight : new Color(0.12f, 0.12f, 0.14f, 1f);
+        background.raycastTarget = true;
+
+        Button rowButton = row.gameObject.AddComponent<Button>();
+        rowButton.targetGraphic = background;
+        rowButton.onClick.AddListener(delegate
+        {
+            expandedSlot = expandedSlot == slot ? -1 : slot;
+            Refresh();
+        });
+
+        bool expanded = expandedSlot == slot;
+        TextMeshProUGUI arrow = CreateText(row, "Arrow", expanded ? "-" : "+", 24f,
+            TextAlignmentOptions.Center, Accent);
+        SetRect(arrow.rectTransform, 12f, 24f, 24f, 28f);
+
+        TextMeshProUGUI title = CreateText(row, "Title", "Slot " + slot, 23f,
+            TextAlignmentOptions.Left, Text);
+        SetRect(title.rectTransform, 44f, 10f, 430f, 30f);
+        title.fontStyle = FontStyles.Bold;
+
+        string summary = BuildSlotSummary(gameSlot, manuals, autos);
+        TextMeshProUGUI info = CreateText(row, "Info", summary, 15f, TextAlignmentOptions.Left, Muted);
+        SetRect(info.rectTransform, 44f, 42f, 700f, 22f);
+        info.overflowMode = TextOverflowModes.Ellipsis;
+
+        if (gameSlot != null)
+        {
+            Button load = MakeButton(row, "LoadSlot", gameSlot.Valid ? "LOAD" : "INVALID",
+                -112f, 19f, 96f, 38f, delegate { controller.LoadSave(gameSlot); },
+                gameSlot.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f),
+                15f, gameSlot.Valid ? Text : Muted);
+            AnchorRight(load.GetComponent<RectTransform>(), -112f, 0f, 96f, 38f);
+            load.interactable = gameSlot.Valid;
+        }
+
+        Button show = MakeButton(row, "Expand", expanded ? "HIDE" : "SHOW", -8f, 19f, 96f, 38f,
+            null, PanelLight, 15f);
+        AnchorRight(show.GetComponent<RectTransform>(), -8f, 0f, 96f, 38f);
+        show.onClick.AddListener(delegate
+        {
+            expandedSlot = expandedSlot == slot ? -1 : slot;
+            Refresh();
+        });
+
+        rows.Add(row.gameObject);
+    }
+
+    private string BuildSlotSummary(SaveEntry gameSlot, List<SaveEntry> manuals, List<SaveEntry> autos)
+    {
+        string backupInfo = manuals.Count + " permanent, " + autos.Count + " auto";
+        if (gameSlot == null)
+        {
+            return "No current game save  -  " + backupInfo;
+        }
+
+        if (!gameSlot.Valid)
+        {
+            return "Game save is damaged  -  " + (gameSlot.Error ?? "unknown error") + "  -  " + backupInfo;
+        }
+
+        return "Game save  -  " + gameSlot.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) +
+               "  -  " + gameSlot.Difficulty + "  -  " + FormatPlaytime(gameSlot.PlayTime) +
+               "  -  " + backupInfo;
+    }
+
+    private void AddEmptySubRow(int slot)
+    {
+        RectTransform row = CreateRect(listContent, "EmptySlot_" + slot, new Vector2(0f, 1f), new Vector2(1f, 1f),
+            new Vector2(0.5f, 1f), Vector2.zero, Vector2.zero);
+        LayoutElement element = row.gameObject.AddComponent<LayoutElement>();
+        element.minHeight = 46f;
+        element.preferredHeight = 46f;
+        TextMeshProUGUI text = CreateText(row, "Text", "No manual or automatic saves for this slot yet.",
+            16f, TextAlignmentOptions.Left, Muted);
+        SetRect(text.rectTransform, 44f, 12f, 900f, 22f);
+        rows.Add(row.gameObject);
+    }
+
+    private void AddSaveRow(SaveEntry entry)
     {
         int index = rows.Count;
         RectTransform row = CreateRect(listContent, "Save_" + index, new Vector2(0f, 1f), new Vector2(1f, 1f),
             new Vector2(0.5f, 1f), Vector2.zero, Vector2.zero);
         LayoutElement element = row.gameObject.AddComponent<LayoutElement>();
-        element.minHeight = 68f;
-        element.preferredHeight = 68f;
+        element.minHeight = 66f;
+        element.preferredHeight = 66f;
         element.flexibleWidth = 1f;
-        Image background = row.gameObject.AddComponent<Image>();
-        background.color = index % 2 == 0 ? Row : RowAlt;
 
-        string title = entry.Kind == SaveKind.Auto ? "Auto Backup" : entry.Name;
-        TextMeshProUGUI name = CreateText(row, "Name", title, 20f, TextAlignmentOptions.Left,
+        RectTransform backgroundRect = CreateRect(row, "Background", Vector2.zero, Vector2.one,
+            new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        backgroundRect.offsetMin = new Vector2(28f, 0f);
+        backgroundRect.offsetMax = Vector2.zero;
+        Image background = backgroundRect.gameObject.AddComponent<Image>();
+        background.color = index % 2 == 0 ? Row : RowAlt;
+        background.raycastTarget = true;
+
+        RectTransform accent = CreateRect(row, "Accent", new Vector2(0f, 0f), new Vector2(0f, 1f),
+            new Vector2(0f, 0.5f), new Vector2(20f, 0f), new Vector2(3f, -16f));
+        Image accentImage = accent.gameObject.AddComponent<Image>();
+        accentImage.color = entry.Kind == SaveKind.Auto ? Muted : Accent;
+        accentImage.raycastTarget = false;
+
+        string titleText = entry.Kind == SaveKind.Auto ? "Auto Backup" : entry.Name;
+        TextMeshProUGUI title = CreateText(row, "Name", titleText, 19f, TextAlignmentOptions.Left,
             entry.Valid ? Text : Danger);
-        SetRect(name.rectTransform, 16f, 8f, 500f, 28f);
-        name.overflowMode = TextOverflowModes.Ellipsis;
+        SetRect(title.rectTransform, 44f, 6f, 470f, 28f);
+        title.overflowMode = TextOverflowModes.Ellipsis;
 
         string flags = entry.HardcoreDead ? "  -  HARDCORE DEAD" : "";
         string info = entry.KindLabel + "  -  Slot " + entry.Slot + "  -  " +
@@ -356,89 +540,49 @@ internal sealed class SaveManagerUI
             info = "INVALID SAVE  -  " + (entry.Error ?? "unknown error");
         }
 
-        TextMeshProUGUI infoLabel = CreateText(row, "Info", info, 15f, TextAlignmentOptions.Left,
+        TextMeshProUGUI infoLabel = CreateText(row, "Info", info, 14f, TextAlignmentOptions.Left,
             entry.Valid ? Muted : Danger);
-        SetRect(infoLabel.rectTransform, 16f, 38f, 620f, 22f);
+        SetRect(infoLabel.rectTransform, 44f, 34f, 600f, 22f);
         infoLabel.overflowMode = TextOverflowModes.Ellipsis;
 
         if (entry.Kind == SaveKind.Auto && entry.Valid)
         {
-            Button keep = MakeButton(row, "Keep", "KEEP", -218f, 15f, 96f, 38f,
+            Button keep = MakeButton(row, "Keep", "KEEP", -218f, 14f, 96f, 38f,
                 delegate { controller.PromoteSave(entry); },
                 new Color(0.30f, 0.26f, 0.13f, 1f), 15f, Accent);
             AnchorRight(keep.GetComponent<RectTransform>(), -218f, 0f, 96f, 38f);
         }
 
         Button load = MakeButton(row, "Load", entry.Valid ? "LOAD" : "INVALID",
-            -112f, 15f, 96f, 38f, delegate { controller.LoadSave(entry); },
+            -112f, 14f, 96f, 38f, delegate { controller.LoadSave(entry); },
             entry.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f), 15f,
             entry.Valid ? Text : Muted);
         AnchorRight(load.GetComponent<RectTransform>(), -112f, 0f, 96f, 38f);
         load.interactable = entry.Valid;
 
-        if (entry.Kind != SaveKind.GameSlot)
+        bool armed = false;
+        float armUntil = 0f;
+        Button delete = MakeButton(row, "Delete", "DELETE", -8f, 14f, 96f, 38f, null,
+            new Color(0.28f, 0.14f, 0.14f, 1f), 15f, Danger);
+        AnchorRight(delete.GetComponent<RectTransform>(), -8f, 0f, 96f, 38f);
+        TextMeshProUGUI deleteLabel = delete.GetComponentInChildren<TextMeshProUGUI>();
+        delete.onClick.AddListener(delegate
         {
-            bool armed = false;
-            float armUntil = 0f;
-            Button delete = MakeButton(row, "Delete", "DELETE", -8f, 15f, 96f, 38f, null,
-                new Color(0.28f, 0.14f, 0.14f, 1f), 15f, Danger);
-            AnchorRight(delete.GetComponent<RectTransform>(), -8f, 0f, 96f, 38f);
-            TextMeshProUGUI deleteLabel = delete.GetComponentInChildren<TextMeshProUGUI>();
-            delete.onClick.AddListener(delegate
+            if (!armed || Time.unscaledTime > armUntil)
             {
-                if (!armed || Time.unscaledTime > armUntil)
-                {
-                    armed = true;
-                    armUntil = Time.unscaledTime + 2.5f;
-                    deleteLabel.text = "SURE?";
-                    SetStatus("Click DELETE again to move '" + entry.Name + "' to the trash folder.", false);
-                    return;
-                }
+                armed = true;
+                armUntil = Time.unscaledTime + 2.5f;
+                deleteLabel.text = "SURE?";
+                SetStatus("Click DELETE again to move '" + entry.Name + "' to the trash folder.", false);
+                return;
+            }
 
-                armed = false;
-                deleteLabel.text = "DELETE";
-                controller.DeleteSave(entry);
-            });
-        }
+            armed = false;
+            deleteLabel.text = "DELETE";
+            controller.DeleteSave(entry);
+        });
 
         rows.Add(row.gameObject);
-    }
-
-    private void SetTab(SaveTab newTab)
-    {
-        tab = newTab;
-        if (root != null)
-        {
-            Refresh();
-        }
-    }
-
-    private void UpdateTabVisuals()
-    {
-        if (tabButtons == null)
-        {
-            return;
-        }
-
-        for (int i = 0; i < tabButtons.Length; i++)
-        {
-            Button button = tabButtons[i];
-            if (button == null)
-            {
-                continue;
-            }
-            bool active = (int)tab == i;
-            Image image = button.GetComponent<Image>();
-            if (image != null)
-            {
-                image.color = active ? Accent : PanelLight;
-            }
-            TextMeshProUGUI label = button.GetComponentInChildren<TextMeshProUGUI>();
-            if (label != null)
-            {
-                label.color = active ? Background : Text;
-            }
-        }
     }
 
     private void CreateManualSave()
@@ -456,7 +600,7 @@ internal sealed class SaveManagerUI
         {
             nameInput.text = DefaultSaveName;
         }
-        tab = SaveTab.AllSaves;
+        expandedSlot = entry.Slot;
         Refresh();
     }
 
