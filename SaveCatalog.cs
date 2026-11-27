@@ -1,0 +1,703 @@
+using PerfectRandom.Sulfur.Core;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using UnityEngine;
+
+namespace SulfurSaveManager;
+
+internal enum SaveKind
+{
+    GameSlot,
+    Manual,
+    Auto
+}
+
+internal sealed class SaveEntry
+{
+    public SaveKind Kind;
+    public int Slot;
+    public string FilePath;
+    public string MetaPath;
+    public string Name;
+    public DateTime Created;
+    public long Size;
+    public int GameTick;
+    public float PlayTime;
+    public SulfurSave.Difficulty Difficulty;
+    public int Version;
+    public bool HardcoreDead;
+    public bool Valid = true;
+    public string Error;
+
+    internal string KindLabel
+    {
+        get
+        {
+            switch (Kind)
+            {
+                case SaveKind.GameSlot: return "GAME SLOT";
+                case SaveKind.Manual: return "MANUAL";
+                default: return "AUTO";
+            }
+        }
+    }
+}
+
+[Serializable]
+internal sealed class SaveMeta
+{
+    public string name;
+    public int slot;
+    public string kind;
+    public string created;
+    public long size;
+    public int gameTick;
+    public float playTime;
+    public int difficulty;
+    public int version;
+    public bool hardcoreDead;
+    public string hash;
+}
+
+internal static class SaveCatalog
+{
+    private const string MetaSuffix = ".json";
+    private const int IoRetryCount = 4;
+    private const int IoRetryDelayMs = 120;
+
+    internal static string RootDir => Path.Combine(Application.persistentDataPath, "SaveManager");
+    internal static string ManualDir => Path.Combine(RootDir, "Manual");
+    internal static string AutoDir => Path.Combine(RootDir, "Auto");
+    internal static string TrashDir => Path.Combine(RootDir, "Trash");
+
+    internal static void EnsureFolders()
+    {
+        Directory.CreateDirectory(RootDir);
+        Directory.CreateDirectory(ManualDir);
+        Directory.CreateDirectory(AutoDir);
+        Directory.CreateDirectory(TrashDir);
+    }
+
+    internal static int CurrentSlotOrLast()
+    {
+        int activeSlot = SulfurSaveState.active != null ? SulfurSaveState.active.slotIndex : 0;
+        if (activeSlot > 0)
+        {
+            return activeSlot;
+        }
+
+        int last = PlayerPrefs.GetInt("SaveSlotManager_LastSlot", 1);
+        return last > 0 ? last : 1;
+    }
+
+    internal static List<SaveEntry> GetGameSlots()
+    {
+        var result = new List<SaveEntry>();
+        for (int slot = 1; slot <= SulfurSaveState.MAX_SLOTS; slot++)
+        {
+            string path = SulfurSaveState.GetSlotFilePath(slot);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            SaveEntry entry = BuildEntry(path, SaveKind.GameSlot, slot, null);
+            entry.Name = "Slot " + slot;
+            result.Add(entry);
+        }
+        result.Sort((a, b) => a.Slot.CompareTo(b.Slot));
+        return result;
+    }
+
+    internal static List<SaveEntry> GetManual()
+    {
+        return LoadFolder(ManualDir, SaveKind.Manual);
+    }
+
+    internal static List<SaveEntry> GetAuto()
+    {
+        return LoadFolder(AutoDir, SaveKind.Auto);
+    }
+
+    private static List<SaveEntry> LoadFolder(string folder, SaveKind kind)
+    {
+        var result = new List<SaveEntry>();
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(folder, "*.sss");
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning("Could not list " + folder + ": " + ex.Message);
+            return result;
+        }
+
+        foreach (string path in files)
+        {
+            try
+            {
+                result.Add(BuildEntry(path, kind, 0, null));
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("Could not read save entry " + path + ": " + ex.Message);
+            }
+        }
+
+        result.Sort((a, b) => b.Created.CompareTo(a.Created));
+        return result;
+    }
+
+    private static SaveEntry BuildEntry(string path, SaveKind kind, int knownSlot, SaveMeta loadedMeta)
+    {
+        SaveMeta meta = loadedMeta ?? LoadMeta(path);
+        var entry = new SaveEntry
+        {
+            Kind = kind,
+            FilePath = path,
+            MetaPath = path + MetaSuffix,
+            Name = null,
+            Created = File.GetLastWriteTime(path),
+            Size = new FileInfo(path).Length
+        };
+
+        if (meta != null)
+        {
+            entry.Slot = meta.slot > 0 ? meta.slot : knownSlot;
+            entry.Name = meta.name;
+            entry.Size = meta.size > 0 ? meta.size : entry.Size;
+            entry.GameTick = meta.gameTick;
+            entry.PlayTime = meta.playTime;
+            entry.Difficulty = (SulfurSave.Difficulty)meta.difficulty;
+            entry.Version = meta.version;
+            entry.HardcoreDead = meta.hardcoreDead;
+            if (DateTime.TryParseExact(meta.created, "yyyy-MM-dd HH:mm:ss",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime created))
+            {
+                entry.Created = created;
+            }
+        }
+
+        if (entry.Slot <= 0)
+        {
+            entry.Slot = knownSlot > 0 ? knownSlot : ParseSlotFromName(path);
+        }
+
+        if (string.IsNullOrEmpty(entry.Name))
+        {
+            entry.Name = KindDefaultName(kind, entry.Slot);
+        }
+
+        // Listings can rely on the sidecar. Validate the actual save before a load.
+        if (meta == null)
+        {
+            if (TryReadSave(path, out SulfurSaveState data, out string reason))
+            {
+                ApplyData(entry, data);
+                if (kind != SaveKind.GameSlot)
+                {
+                    SaveMeta(entry, ComputeHash(path));
+                }
+            }
+            else
+            {
+                entry.Valid = false;
+                entry.Error = reason;
+            }
+        }
+
+        return entry;
+    }
+
+    private static string KindDefaultName(SaveKind kind, int slot)
+    {
+        switch (kind)
+        {
+            case SaveKind.GameSlot: return "Slot " + slot;
+            case SaveKind.Manual: return "Manual Save";
+            default: return "Auto Backup";
+        }
+    }
+
+    internal static SaveEntry CreateManual(string requestedName, out string error)
+    {
+        error = null;
+        int slot = CurrentSlotOrLast();
+
+        try
+        {
+            if (GameManager.Instance != null && GameManager.Instance.PlayerObject != null)
+            {
+                GameManager.Instance.SaveInventoryData();
+            }
+            else if (SulfurSaveState.active != null)
+            {
+                SulfurSaveState.WriteActiveToDisk();
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning("Could not flush the current game before making a manual save: " + ex.Message);
+        }
+
+        string source = SulfurSaveState.GetSlotFilePath(slot);
+        if (!File.Exists(source))
+        {
+            error = "There is no save file in slot " + slot + " yet.";
+            return null;
+        }
+
+        if (!TryReadSave(source, out SulfurSaveState data, out string reason))
+        {
+            error = "The current save is not readable: " + reason;
+            return null;
+        }
+
+        string name = string.IsNullOrWhiteSpace(requestedName)
+            ? "Manual " + DateTime.Now.ToString("yyyy-MM-dd HH:mm")
+            : requestedName.Trim();
+        if (name.Length > 40)
+        {
+            name = name.Substring(0, 40);
+        }
+
+        try
+        {
+            SaveEntry entry = CopySnapshot(source, slot, SaveKind.Manual, name, data, out error);
+            if (entry != null)
+            {
+                Plugin.Log.LogInfo("Manual save created: " + entry.FilePath);
+            }
+            return entry;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            Plugin.Log.LogWarning("Manual save failed: " + ex);
+            return null;
+        }
+    }
+
+    internal static SaveEntry CreateAuto(string sourcePath, int slot, SulfurSaveState data, out string error)
+    {
+        error = null;
+        try
+        {
+            return CopySnapshot(sourcePath, slot, SaveKind.Auto, "Auto Backup", data, out error);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            Plugin.Log.LogWarning("Automatic backup failed: " + ex);
+            return null;
+        }
+    }
+
+    private static SaveEntry CopySnapshot(string sourcePath, int slot, SaveKind kind, string name,
+        SulfurSaveState data, out string error)
+    {
+        error = null;
+        EnsureFolders();
+        string folder = kind == SaveKind.Manual ? ManualDir : AutoDir;
+        string prefix = kind == SaveKind.Manual ? "manual" : "auto";
+        string baseName = prefix + "_slot" + slot + "_" +
+                          DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+        if (kind == SaveKind.Manual)
+        {
+            baseName += "_" + Sanitize(name);
+        }
+
+        string destination = Path.Combine(folder, baseName + ".sss");
+        int suffix = 2;
+        while (File.Exists(destination))
+        {
+            destination = Path.Combine(folder, baseName + "-" + suffix + ".sss");
+            suffix++;
+        }
+
+        CopyFile(sourcePath, destination);
+        var entry = new SaveEntry
+        {
+            Kind = kind,
+            Slot = slot,
+            FilePath = destination,
+            MetaPath = destination + MetaSuffix,
+            Name = name,
+            Created = DateTime.Now,
+            Size = new FileInfo(destination).Length
+        };
+        ApplyData(entry, data);
+        SaveMeta(entry, ComputeHash(destination));
+
+        if (kind == SaveKind.Auto)
+        {
+            TrimAuto(slot);
+        }
+
+        return entry;
+    }
+
+    private static void TrimAuto(int slot)
+    {
+        int max = Plugin.AutoBackupMaxPerSlot != null ? Plugin.AutoBackupMaxPerSlot.Value : 25;
+        if (max == 0)
+        {
+            return;
+        }
+
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(AutoDir, "auto_slot" + slot + "_*.sss");
+        }
+        catch
+        {
+            return;
+        }
+
+        Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+        int remove = files.Length - max;
+        for (int i = 0; i < remove; i++)
+        {
+            try
+            {
+                File.Delete(files[i]);
+                string meta = files[i] + MetaSuffix;
+                if (File.Exists(meta))
+                {
+                    File.Delete(meta);
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("Could not trim old autosave " + files[i] + ": " + ex.Message);
+            }
+        }
+    }
+
+    internal static bool HasAutoForSlot(int slot)
+    {
+        try
+        {
+            return Directory.GetFiles(AutoDir, "auto_slot" + slot + "_*.sss").Length > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static string LatestAutoHash(int slot)
+    {
+        SaveEntry latest = null;
+        foreach (SaveEntry entry in GetAuto())
+        {
+            if (entry.Slot != slot)
+            {
+                continue;
+            }
+            if (latest == null || entry.Created > latest.Created)
+            {
+                latest = entry;
+            }
+        }
+
+        if (latest == null)
+        {
+            return null;
+        }
+
+        SaveMeta meta = LoadMeta(latest.FilePath);
+        if (meta != null && !string.IsNullOrEmpty(meta.hash))
+        {
+            return meta.hash;
+        }
+        return null;
+    }
+
+    internal static bool LoadIntoSlot(SaveEntry entry, int targetSlot, out string error)
+    {
+        error = null;
+        if (entry == null || !File.Exists(entry.FilePath))
+        {
+            error = "The selected save file no longer exists.";
+            return false;
+        }
+
+        if (!TryReadSave(entry.FilePath, out _, out string reason))
+        {
+            error = "The selected save is damaged: " + reason;
+            return false;
+        }
+
+        string target = SulfurSaveState.GetSlotFilePath(targetSlot);
+        try
+        {
+            if (File.Exists(target) && !PathsEqual(target, entry.FilePath))
+            {
+                // Keep the file that is being replaced.
+                if (TryReadSave(target, out SulfurSaveState oldData, out _))
+                {
+                    CreateAuto(target, targetSlot, oldData, out _);
+                }
+            }
+
+            CopyAtomic(entry.FilePath, target);
+            Plugin.Log.LogInfo("Loaded " + entry.FilePath + " into slot " + targetSlot);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            Plugin.Log.LogWarning("Could not load save into slot " + targetSlot + ": " + ex);
+            return false;
+        }
+    }
+
+    internal static bool MoveToTrash(SaveEntry entry, out string error)
+    {
+        error = null;
+        if (entry == null || entry.Kind == SaveKind.GameSlot)
+        {
+            error = "Game slot files must be deleted from the game's own save selector.";
+            return false;
+        }
+
+        try
+        {
+            string folder = Path.Combine(TrashDir, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+            Directory.CreateDirectory(folder);
+            string name = Path.GetFileName(entry.FilePath);
+            File.Move(entry.FilePath, Path.Combine(folder, name));
+            if (File.Exists(entry.MetaPath))
+            {
+                File.Move(entry.MetaPath, Path.Combine(folder, Path.GetFileName(entry.MetaPath)));
+            }
+            Plugin.Log.LogInfo("Moved save to trash: " + entry.FilePath);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            Plugin.Log.LogWarning("Could not delete save " + entry.FilePath + ": " + ex);
+            return false;
+        }
+    }
+
+    internal static bool TryReadSave(string path, out SulfurSaveState data, out string reason)
+    {
+        data = null;
+        reason = null;
+        try
+        {
+            if (!File.Exists(path))
+            {
+                reason = "file is missing";
+                return false;
+            }
+            if (new FileInfo(path).Length == 0)
+            {
+                reason = "file is empty";
+                return false;
+            }
+
+            data = SulfurSaveState.Decompress(File.ReadAllBytes(path));
+            if (data == null || data.loadResult != LoadResults.OK)
+            {
+                reason = data == null ? "unknown data" : data.loadResult.ToString();
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            reason = ex.Message;
+            return false;
+        }
+    }
+
+    internal static string ComputeHash(string path)
+    {
+        try
+        {
+            using SHA256 sha = SHA256.Create();
+            using FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            byte[] hash = sha.ComputeHash(stream);
+            var sb = new StringBuilder(hash.Length * 2);
+            foreach (byte b in hash)
+            {
+                sb.Append(b.ToString("x2", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static void ApplyData(SaveEntry entry, SulfurSaveState data)
+    {
+        if (entry == null || data == null)
+        {
+            return;
+        }
+        entry.Slot = data.slotIndex > 0 ? data.slotIndex : entry.Slot;
+        entry.GameTick = data.GAME_TICK;
+        entry.PlayTime = data.PLAYTIME;
+        entry.Difficulty = data.DIFFICULTY;
+        entry.Version = data.VERSION;
+        entry.HardcoreDead = data.HARDCORE_DEAD;
+        entry.Valid = true;
+        entry.Error = null;
+    }
+
+    internal static SaveMeta LoadMeta(string savePath)
+    {
+        try
+        {
+            string path = savePath + MetaSuffix;
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+            SaveMeta meta = JsonUtility.FromJson<SaveMeta>(File.ReadAllText(path, Encoding.UTF8));
+            return meta;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static void SaveMeta(SaveEntry entry, string hash)
+    {
+        try
+        {
+            var meta = new SaveMeta
+            {
+                name = entry.Name,
+                slot = entry.Slot,
+                kind = entry.Kind.ToString(),
+                created = entry.Created.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                size = entry.Size,
+                gameTick = entry.GameTick,
+                playTime = entry.PlayTime,
+                difficulty = (int)entry.Difficulty,
+                version = entry.Version,
+                hardcoreDead = entry.HardcoreDead,
+                hash = hash
+            };
+            File.WriteAllText(entry.MetaPath, JsonUtility.ToJson(meta, true), Encoding.UTF8);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning("Could not write save metadata " + entry.MetaPath + ": " + ex.Message);
+        }
+    }
+
+    internal static void CopyFile(string source, string destination)
+    {
+        Exception last = null;
+        for (int attempt = 0; attempt < IoRetryCount; attempt++)
+        {
+            try
+            {
+                File.Copy(source, destination, true);
+                return;
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+                System.Threading.Thread.Sleep(IoRetryDelayMs);
+            }
+        }
+        throw last ?? new IOException("Could not copy " + source);
+    }
+
+    internal static void CopyAtomic(string source, string destination)
+    {
+        string temp = destination + ".sm.tmp";
+        CopyFile(source, temp);
+        try
+        {
+            if (File.Exists(destination))
+            {
+                File.Replace(temp, destination, null);
+            }
+            else
+            {
+                File.Move(temp, destination);
+            }
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                try { File.Delete(temp); } catch { }
+            }
+        }
+    }
+
+    internal static void OpenFolder()
+    {
+        try
+        {
+            EnsureFolders();
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = RootDir,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning("Could not open save folder: " + ex.Message);
+        }
+    }
+
+    private static int ParseSlotFromName(string path)
+    {
+        string stem = Path.GetFileNameWithoutExtension(path);
+        string[] parts = stem.Split('_');
+        foreach (string part in parts)
+        {
+            if (part.StartsWith("slot", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(part.Substring(4), out int slot))
+            {
+                return slot;
+            }
+        }
+        return 1;
+    }
+
+    private static bool PathsEqual(string a, string b)
+    {
+        return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string Sanitize(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return "save";
+        }
+
+        var sb = new StringBuilder(value.Length);
+        foreach (char c in value)
+        {
+            if (char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == ' ')
+            {
+                sb.Append(c);
+            }
+        }
+
+        string result = sb.ToString().Trim().Replace(' ', '_');
+        return string.IsNullOrEmpty(result) ? "save" : result;
+    }
+}

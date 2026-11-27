@@ -1,0 +1,624 @@
+using PerfectRandom.Sulfur.Core;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace SulfurSaveManager;
+
+internal enum SaveTab
+{
+    GameSlots,
+    Manual,
+    Auto
+}
+
+internal sealed class SaveManagerUI
+{
+    private static readonly Color Background = new Color(0.055f, 0.055f, 0.065f, 1f);
+    private static readonly Color Panel = new Color(0.085f, 0.085f, 0.10f, 1f);
+    private static readonly Color PanelLight = new Color(0.14f, 0.14f, 0.16f, 1f);
+    private static readonly Color Row = new Color(0.115f, 0.115f, 0.135f, 1f);
+    private static readonly Color RowAlt = new Color(0.095f, 0.095f, 0.115f, 1f);
+    private static readonly Color Text = new Color(0.92f, 0.92f, 0.90f, 1f);
+    private static readonly Color Muted = new Color(0.62f, 0.62f, 0.62f, 1f);
+    private static readonly Color Accent = new Color(0.96f, 0.79f, 0.28f, 1f);
+    private static readonly Color Danger = new Color(0.80f, 0.28f, 0.28f, 1f);
+
+    private readonly SaveManagerController controller;
+    private readonly List<GameObject> rows = new List<GameObject>();
+    private GameObject root;
+    private RectTransform panel;
+    private TMP_InputField nameInput;
+    private TextMeshProUGUI statusText;
+    private TextMeshProUGUI infoText;
+    private TextMeshProUGUI footerText;
+    private RectTransform listContent;
+    private ScrollRect scroll;
+    private Button[] tabButtons;
+    private TMP_FontAsset font;
+    private SaveTab tab = SaveTab.GameSlots;
+    private bool built;
+
+    internal SaveManagerUI(SaveManagerController controller)
+    {
+        this.controller = controller;
+    }
+
+    internal bool IsVisible => root != null && root.activeSelf;
+    internal bool IsBuilt => built;
+
+    internal void Open(bool preferManual)
+    {
+        try
+        {
+            EnsureBuilt();
+            if (root == null)
+            {
+                return;
+            }
+
+            root.SetActive(true);
+            root.transform.SetAsLastSibling();
+            tab = preferManual ? SaveTab.Manual : SaveTab.GameSlots;
+            if (nameInput != null && string.IsNullOrWhiteSpace(nameInput.text))
+            {
+                nameInput.text = DefaultSaveName;
+            }
+            Refresh();
+            Canvas.ForceUpdateCanvases();
+            if (scroll != null)
+            {
+                scroll.verticalNormalizedPosition = 1f;
+            }
+            SetStatus("Choose a save to load, or create a snapshot of the current run.", false);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogError("Could not open the save manager UI: " + ex);
+            if (root != null)
+            {
+                root.SetActive(false);
+            }
+        }
+    }
+
+    internal void Close()
+    {
+        if (root != null)
+        {
+            root.SetActive(false);
+        }
+    }
+
+    internal void Destroy()
+    {
+        if (root != null)
+        {
+            UnityEngine.Object.Destroy(root);
+        }
+        root = null;
+        panel = null;
+        nameInput = null;
+        statusText = null;
+        infoText = null;
+        footerText = null;
+        listContent = null;
+        scroll = null;
+        tabButtons = null;
+        rows.Clear();
+        built = false;
+    }
+
+    internal void Refresh()
+    {
+        EnsureBuilt();
+        if (root == null)
+        {
+            return;
+        }
+
+        SaveCatalog.EnsureFolders();
+        foreach (GameObject row in rows)
+        {
+            if (row != null)
+            {
+                UnityEngine.Object.Destroy(row);
+            }
+        }
+        rows.Clear();
+
+        UpdateTabVisuals();
+
+        List<SaveEntry> entries;
+        switch (tab)
+        {
+            case SaveTab.Manual:
+                entries = SaveCatalog.GetManual();
+                break;
+            case SaveTab.Auto:
+                entries = SaveCatalog.GetAuto();
+                break;
+            default:
+                entries = SaveCatalog.GetGameSlots();
+                break;
+        }
+
+        if (entries.Count == 0)
+        {
+            AddEmptyRow(tab == SaveTab.GameSlots
+                ? "No game slots yet. Start a run first."
+                : tab == SaveTab.Manual
+                    ? "No manual saves yet. Use CREATE SAVE while playing."
+                    : "No automatic snapshots yet. They appear when the game writes a save.");
+        }
+        else
+        {
+            foreach (SaveEntry entry in entries)
+            {
+                AddRow(entry);
+            }
+        }
+
+        int manual = SaveCatalog.GetManual().Count;
+        int auto = SaveCatalog.GetAuto().Count;
+        infoText.text = "Autosave: " + (Plugin.AutoBackupEnabled.Value ? "ON" : "OFF") +
+                        "  -  every " + Plugin.AutoBackupInterval.Value + "s" +
+                        "  -  keep " + (Plugin.AutoBackupMaxPerSlot.Value == 0 ? "all" : Plugin.AutoBackupMaxPerSlot.Value.ToString()) +
+                        " per slot  -  " + manual + " manual, " + auto + " automatic";
+        footerText.text = "F8 open / close   -   Esc close   -   Files: " + SaveCatalog.RootDir;
+
+        if (listContent != null)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(listContent);
+        }
+        Canvas.ForceUpdateCanvases();
+    }
+
+    internal void SetStatus(string text, bool error)
+    {
+        if (statusText == null)
+        {
+            return;
+        }
+        statusText.text = text ?? "";
+        statusText.color = error ? Danger : Accent;
+        if (error)
+        {
+            Plugin.Log.LogWarning(text);
+        }
+    }
+
+    private string DefaultSaveName => "Manual " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+
+    private void EnsureBuilt()
+    {
+        if (built && root != null)
+        {
+            return;
+        }
+
+        built = true;
+        font = TMP_Settings.defaultFontAsset;
+        if (font == null)
+        {
+            font = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+        }
+        if (font == null)
+        {
+            TMP_Text[] existing = UnityEngine.Object.FindObjectsByType<TMP_Text>(
+                FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (TMP_Text text in existing)
+            {
+                if (text != null && text.font != null)
+                {
+                    font = text.font;
+                    break;
+                }
+            }
+        }
+        Plugin.Log.LogDebug("Save manager UI font: " + (font != null ? font.name : "TMP default"));
+
+        root = new GameObject("SulfurSaveManagerCanvas", typeof(RectTransform), typeof(Canvas),
+            typeof(CanvasScaler), typeof(GraphicRaycaster));
+        root.SetActive(false);
+        Canvas canvas = root.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 32000;
+        CanvasScaler scaler = root.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+        scaler.matchWidthOrHeight = 0.5f;
+
+        RectTransform backdrop = Stretch(root.transform, "Backdrop");
+        Image backdropImage = backdrop.gameObject.AddComponent<Image>();
+        backdropImage.color = new Color(0f, 0f, 0f, 0.70f);
+        backdropImage.raycastTarget = true;
+
+        panel = CreateRect(root.transform, "Panel", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1200f, 800f));
+        Image panelImage = panel.gameObject.AddComponent<Image>();
+        panelImage.color = Panel;
+        Outline outline = panel.gameObject.AddComponent<Outline>();
+        outline.effectColor = new Color(Accent.r, Accent.g, Accent.b, 0.35f);
+        outline.effectDistance = new Vector2(2f, -2f);
+
+        TextMeshProUGUI title = CreateText(panel, "Title", "SULFUR SAVE MANAGER",
+            32f, TextAlignmentOptions.Left, Text);
+        SetRect(title.rectTransform, 32f, 16f, 760f, 46f);
+        title.fontStyle = FontStyles.Bold;
+
+        TextMeshProUGUI subtitle = CreateText(panel, "Subtitle",
+            "Manual saves, automatic backups and safe loading", 17f, TextAlignmentOptions.Left, Muted);
+        SetRect(subtitle.rectTransform, 32f, 58f, 760f, 24f);
+
+        Button close = MakeButton(panel, "Close", "X", 1144f, 16f, 42f, 42f, Close,
+            new Color(0.20f, 0.20f, 0.22f, 1f), 20f);
+        close.GetComponentInChildren<TextMeshProUGUI>().color = Text;
+
+        nameInput = MakeInput(panel, 32f, 90f, 610f, 44f);
+        nameInput.text = DefaultSaveName;
+        nameInput.onSubmit.AddListener(delegate { CreateManualSave(); });
+
+        MakeButton(panel, "CreateSave", "CREATE SAVE", 654f, 90f, 190f, 44f,
+            CreateManualSave, Accent, 17f, Background);
+        MakeButton(panel, "Refresh", "REFRESH", 854f, 90f, 135f, 44f, Refresh,
+            PanelLight, 17f);
+        MakeButton(panel, "Folder", "OPEN FOLDER", 999f, 90f, 180f, 44f,
+            SaveCatalog.OpenFolder, PanelLight, 16f);
+
+        tabButtons = new Button[3];
+        tabButtons[0] = MakeButton(panel, "TabSlots", "GAME SLOTS", 32f, 148f, 190f, 40f,
+            delegate { SetTab(SaveTab.GameSlots); }, PanelLight, 16f);
+        tabButtons[1] = MakeButton(panel, "TabManual", "MANUAL SAVES", 230f, 148f, 190f, 40f,
+            delegate { SetTab(SaveTab.Manual); }, PanelLight, 16f);
+        tabButtons[2] = MakeButton(panel, "TabAuto", "AUTO BACKUPS", 428f, 148f, 190f, 40f,
+            delegate { SetTab(SaveTab.Auto); }, PanelLight, 16f);
+
+        infoText = CreateText(panel, "Info", "", 16f, TextAlignmentOptions.Left, Muted);
+        SetRect(infoText.rectTransform, 32f, 196f, 1136f, 24f);
+
+        RectTransform listRoot = CreateRect(panel, "List", new Vector2(0f, 1f), new Vector2(1f, 1f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -228f), new Vector2(-64f, 470f));
+        listRoot.offsetMin = new Vector2(32f, listRoot.offsetMin.y);
+        listRoot.offsetMax = new Vector2(-32f, listRoot.offsetMax.y);
+        Image listBackground = listRoot.gameObject.AddComponent<Image>();
+        listBackground.color = new Color(0.045f, 0.045f, 0.055f, 1f);
+
+        RectTransform viewport = Stretch(listRoot, "Viewport");
+        viewport.offsetMin = new Vector2(1f, 1f);
+        viewport.offsetMax = new Vector2(-1f, -1f);
+        viewport.gameObject.AddComponent<RectMask2D>();
+
+        listContent = CreateRect(viewport, "Content", new Vector2(0f, 1f), new Vector2(1f, 1f),
+            new Vector2(0.5f, 1f), Vector2.zero, Vector2.zero);
+        listContent.offsetMin = new Vector2(0f, listContent.offsetMin.y);
+        listContent.offsetMax = new Vector2(0f, listContent.offsetMax.y);
+        VerticalLayoutGroup layout = listContent.gameObject.AddComponent<VerticalLayoutGroup>();
+        layout.padding = new RectOffset(8, 8, 8, 8);
+        layout.spacing = 6f;
+        layout.childAlignment = TextAnchor.UpperLeft;
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = true;
+        layout.childForceExpandHeight = false;
+        ContentSizeFitter fitter = listContent.gameObject.AddComponent<ContentSizeFitter>();
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        scroll = listRoot.gameObject.AddComponent<ScrollRect>();
+        scroll.content = listContent;
+        scroll.viewport = viewport;
+        scroll.horizontal = false;
+        scroll.vertical = true;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 40f;
+
+        statusText = CreateText(panel, "Status", "", 17f, TextAlignmentOptions.Left, Accent);
+        SetRect(statusText.rectTransform, 32f, 708f, 820f, 26f);
+
+        footerText = CreateText(panel, "Footer", "", 14f, TextAlignmentOptions.Right, Muted);
+        SetRect(footerText.rectTransform, 850f, 712f, 318f, 22f);
+        footerText.overflowMode = TextOverflowModes.Ellipsis;
+
+        root.SetActive(false);
+        SetTab(SaveTab.GameSlots);
+    }
+
+    private void AddEmptyRow(string message)
+    {
+        RectTransform row = CreateRect(listContent, "Empty", new Vector2(0f, 1f), new Vector2(1f, 1f),
+            new Vector2(0.5f, 1f), Vector2.zero, Vector2.zero);
+        LayoutElement element = row.gameObject.AddComponent<LayoutElement>();
+        element.minHeight = 56f;
+        element.preferredHeight = 56f;
+        TextMeshProUGUI text = CreateText(row, "Text", message, 18f, TextAlignmentOptions.Center, Muted);
+        Fill(text.rectTransform);
+        rows.Add(row.gameObject);
+    }
+
+    private void AddRow(SaveEntry entry)
+    {
+        int index = rows.Count;
+        RectTransform row = CreateRect(listContent, "Save_" + index, new Vector2(0f, 1f), new Vector2(1f, 1f),
+            new Vector2(0.5f, 1f), Vector2.zero, Vector2.zero);
+        LayoutElement element = row.gameObject.AddComponent<LayoutElement>();
+        element.minHeight = 68f;
+        element.preferredHeight = 68f;
+        element.flexibleWidth = 1f;
+        Image background = row.gameObject.AddComponent<Image>();
+        background.color = index % 2 == 0 ? Row : RowAlt;
+
+        TextMeshProUGUI name = CreateText(row, "Name", entry.Name, 20f, TextAlignmentOptions.Left,
+            entry.Valid ? Text : Danger);
+        SetRect(name.rectTransform, 16f, 8f, 500f, 28f);
+        name.overflowMode = TextOverflowModes.Ellipsis;
+
+        string flags = entry.HardcoreDead ? "  -  HARDCORE DEAD" : "";
+        string info = entry.KindLabel + "  -  Slot " + entry.Slot + "  -  " + entry.Difficulty +
+                      "  -  " + FormatPlaytime(entry.PlayTime) + "  -  " +
+                      entry.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + flags;
+        if (!entry.Valid)
+        {
+            info = "INVALID SAVE  -  " + (entry.Error ?? "unknown error");
+        }
+
+        TextMeshProUGUI infoLabel = CreateText(row, "Info", info, 15f, TextAlignmentOptions.Left,
+            entry.Valid ? Muted : Danger);
+        SetRect(infoLabel.rectTransform, 16f, 38f, 650f, 22f);
+        infoLabel.overflowMode = TextOverflowModes.Ellipsis;
+
+        Button load = MakeButton(row, "Load", entry.Valid ? "LOAD" : "INVALID",
+            -112f, 15f, 96f, 38f, delegate { controller.LoadSave(entry); },
+            entry.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f), 15f,
+            entry.Valid ? Text : Muted);
+        AnchorRight(load.GetComponent<RectTransform>(), -112f, 0f, 96f, 38f);
+        load.interactable = entry.Valid;
+
+        if (entry.Kind != SaveKind.GameSlot)
+        {
+            bool armed = false;
+            float armUntil = 0f;
+            Button delete = MakeButton(row, "Delete", "DELETE", -8f, 15f, 96f, 38f, null,
+                new Color(0.28f, 0.14f, 0.14f, 1f), 15f, Danger);
+            AnchorRight(delete.GetComponent<RectTransform>(), -8f, 0f, 96f, 38f);
+            TextMeshProUGUI deleteLabel = delete.GetComponentInChildren<TextMeshProUGUI>();
+            delete.onClick.AddListener(delegate
+            {
+                if (!armed || Time.unscaledTime > armUntil)
+                {
+                    armed = true;
+                    armUntil = Time.unscaledTime + 2.5f;
+                    deleteLabel.text = "SURE?";
+                    SetStatus("Click DELETE again to move '" + entry.Name + "' to the trash folder.", false);
+                    return;
+                }
+
+                armed = false;
+                deleteLabel.text = "DELETE";
+                controller.DeleteSave(entry);
+            });
+        }
+
+        rows.Add(row.gameObject);
+    }
+
+    private void SetTab(SaveTab newTab)
+    {
+        tab = newTab;
+        if (root != null)
+        {
+            Refresh();
+        }
+    }
+
+    private void UpdateTabVisuals()
+    {
+        if (tabButtons == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < tabButtons.Length; i++)
+        {
+            Button button = tabButtons[i];
+            if (button == null)
+            {
+                continue;
+            }
+            bool active = (int)tab == i;
+            Image image = button.GetComponent<Image>();
+            if (image != null)
+            {
+                image.color = active ? Accent : PanelLight;
+            }
+            TextMeshProUGUI label = button.GetComponentInChildren<TextMeshProUGUI>();
+            if (label != null)
+            {
+                label.color = active ? Background : Text;
+            }
+        }
+    }
+
+    private void CreateManualSave()
+    {
+        string name = nameInput != null ? nameInput.text : null;
+        SaveEntry entry = controller.CreateManualSave(name, out string error);
+        if (entry == null)
+        {
+            SetStatus(error ?? "Could not create the save.", true);
+            return;
+        }
+
+        SetStatus("Saved: " + entry.Name + " (" + entry.Created.ToString("HH:mm:ss") + ")", false);
+        if (nameInput != null)
+        {
+            nameInput.text = DefaultSaveName;
+        }
+        tab = SaveTab.Manual;
+        Refresh();
+    }
+
+    private TMP_InputField MakeInput(RectTransform parent, float x, float y, float w, float h)
+    {
+        RectTransform rect = CreateRect(parent, "NameInput", new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(0f, 1f), new Vector2(x, -y), new Vector2(w, h));
+        Image image = rect.gameObject.AddComponent<Image>();
+        image.color = new Color(0.16f, 0.16f, 0.18f, 1f);
+        TMP_InputField input = rect.gameObject.AddComponent<TMP_InputField>();
+        input.targetGraphic = image;
+        input.lineType = TMP_InputField.LineType.SingleLine;
+        input.characterLimit = 40;
+        input.restoreOriginalTextOnEscape = true;
+        input.caretWidth = 2;
+
+        RectTransform area = CreateRect(rect, "TextArea", new Vector2(0f, 0f), new Vector2(1f, 1f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-24f, -12f));
+        area.gameObject.AddComponent<RectMask2D>();
+
+        RectTransform textRect = Stretch(area, "Text");
+        TextMeshProUGUI text = textRect.gameObject.AddComponent<TextMeshProUGUI>();
+        text.font = font;
+        text.fontSize = 19f;
+        text.color = Text;
+        text.alignment = TextAlignmentOptions.MidlineLeft;
+        text.raycastTarget = false;
+
+        RectTransform placeholderRect = Stretch(area, "Placeholder");
+        TextMeshProUGUI placeholder = placeholderRect.gameObject.AddComponent<TextMeshProUGUI>();
+        placeholder.font = font;
+        placeholder.fontSize = 19f;
+        placeholder.color = new Color(0.55f, 0.55f, 0.55f, 0.8f);
+        placeholder.alignment = TextAlignmentOptions.MidlineLeft;
+        placeholder.text = "Save name...";
+        placeholder.raycastTarget = false;
+
+        input.textViewport = area;
+        input.textComponent = text;
+        input.placeholder = placeholder;
+        input.pointSize = 19f;
+        return input;
+    }
+
+    private Button MakeButton(RectTransform parent, string name, string label, float x, float y,
+        float w, float h, Action onClick, Color background, float fontSize = 17f, Color? textColor = null)
+    {
+        RectTransform rect = CreateRect(parent, name, new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(0f, 1f), new Vector2(x, -y), new Vector2(w, h));
+        return MakeButtonOnRect(rect, label, onClick, background, fontSize, textColor);
+    }
+
+    private Button MakeButton(Transform parent, string name, string label, float x, float y,
+        float w, float h, Action onClick, Color background, float fontSize = 17f, Color? textColor = null)
+    {
+        RectTransform rect = CreateRect(parent, name, new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(0f, 1f), new Vector2(x, -y), new Vector2(w, h));
+        return MakeButtonOnRect(rect, label, onClick, background, fontSize, textColor);
+    }
+
+    private Button MakeButtonOnRect(RectTransform rect, string label, Action onClick, Color background,
+        float fontSize, Color? textColor)
+    {
+        Image image = rect.gameObject.AddComponent<Image>();
+        image.color = background;
+        Button button = rect.gameObject.AddComponent<Button>();
+        button.targetGraphic = image;
+        ColorBlock colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(1.15f, 1.15f, 1.15f, 1f);
+        colors.pressedColor = new Color(0.82f, 0.82f, 0.82f, 1f);
+        colors.disabledColor = new Color(0.55f, 0.55f, 0.55f, 0.7f);
+        colors.colorMultiplier = 1f;
+        button.colors = colors;
+        if (onClick != null)
+        {
+            button.onClick.AddListener(delegate { onClick(); });
+        }
+
+        TextMeshProUGUI text = CreateText(rect, "Text", label, fontSize, TextAlignmentOptions.Center,
+            textColor ?? Text);
+        Fill(text.rectTransform);
+        text.raycastTarget = false;
+        return button;
+    }
+
+    private TextMeshProUGUI CreateText(Transform parent, string name, string value, float size,
+        TextAlignmentOptions alignment, Color color)
+    {
+        RectTransform rect = CreateRect(parent, name, new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(0f, 1f), Vector2.zero, new Vector2(100f, 30f));
+        TextMeshProUGUI text = rect.gameObject.AddComponent<TextMeshProUGUI>();
+        text.font = font;
+        text.fontSize = size;
+        text.color = color;
+        text.alignment = alignment;
+        text.text = value ?? "";
+        text.raycastTarget = false;
+        text.textWrappingMode = TextWrappingModes.NoWrap;
+        return text;
+    }
+
+    private static void Fill(RectTransform rect)
+    {
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+    }
+
+    private static void SetRect(RectTransform rect, float x, float y, float w, float h)
+    {
+        rect.anchorMin = new Vector2(0f, 1f);
+        rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = new Vector2(x, -y);
+        rect.sizeDelta = new Vector2(w, h);
+    }
+
+    private static void AnchorRight(RectTransform rect, float x, float y, float w, float h)
+    {
+        rect.anchorMin = new Vector2(1f, 0.5f);
+        rect.anchorMax = new Vector2(1f, 0.5f);
+        rect.pivot = new Vector2(1f, 0.5f);
+        rect.anchoredPosition = new Vector2(x, y);
+        rect.sizeDelta = new Vector2(w, h);
+    }
+
+    private static RectTransform CreateRect(Transform parent, string name, Vector2 anchorMin,
+        Vector2 anchorMax, Vector2 pivot, Vector2 anchoredPosition, Vector2 sizeDelta)
+    {
+        GameObject go = new GameObject(name, typeof(RectTransform));
+        RectTransform rect = go.GetComponent<RectTransform>();
+        rect.SetParent(parent, false);
+        rect.anchorMin = anchorMin;
+        rect.anchorMax = anchorMax;
+        rect.pivot = pivot;
+        rect.anchoredPosition = anchoredPosition;
+        rect.sizeDelta = sizeDelta;
+        return rect;
+    }
+
+    private static RectTransform Stretch(Transform parent, string name)
+    {
+        RectTransform rect = CreateRect(parent, name, Vector2.zero, Vector2.one,
+            new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        return rect;
+    }
+
+    private static string FormatPlaytime(double seconds)
+    {
+        if (seconds < 0)
+        {
+            seconds = 0;
+        }
+        TimeSpan t = TimeSpan.FromSeconds(seconds);
+        return t.TotalHours >= 1
+            ? string.Format("{0}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds)
+            : string.Format("{0}:{1:00}", t.Minutes, t.Seconds);
+    }
+}
