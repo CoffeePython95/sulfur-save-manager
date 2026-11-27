@@ -56,7 +56,7 @@ internal sealed class SaveManagerUI
             root.transform.SetAsLastSibling();
             expandedSlot = focusCurrentSlot && SulfurSaveState.active != null
                 ? SulfurSaveState.active.slotIndex
-                : FindLatestSlot();
+                : -1;
 
             if (nameInput != null && string.IsNullOrWhiteSpace(nameInput.text))
             {
@@ -235,28 +235,6 @@ internal sealed class SaveManagerUI
     private static List<SaveEntry> GetList(Dictionary<int, List<SaveEntry>> map, int slot)
     {
         return map.TryGetValue(slot, out List<SaveEntry> list) ? list : new List<SaveEntry>();
-    }
-
-    private int FindLatestSlot()
-    {
-        DateTime newest = DateTime.MinValue;
-        int slot = -1;
-        AddLatest(SaveCatalog.GetGameSlots(), ref newest, ref slot);
-        AddLatest(SaveCatalog.GetManual(), ref newest, ref slot);
-        AddLatest(SaveCatalog.GetAuto(), ref newest, ref slot);
-        return slot;
-    }
-
-    private static void AddLatest(List<SaveEntry> entries, ref DateTime newest, ref int slot)
-    {
-        foreach (SaveEntry entry in entries)
-        {
-            if (entry.Created >= newest)
-            {
-                newest = entry.Created;
-                slot = entry.Slot;
-            }
-        }
     }
 
     private void EnsureBuilt()
@@ -451,21 +429,12 @@ internal sealed class SaveManagerUI
         if (gameSlot != null)
         {
             Button load = MakeButton(row, "LoadSlot", gameSlot.Valid ? "LOAD" : "INVALID",
-                -112f, 19f, 96f, 38f, delegate { controller.LoadSave(gameSlot); },
+                -8f, 19f, 96f, 38f, delegate { controller.LoadSave(gameSlot); },
                 gameSlot.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f),
                 15f, gameSlot.Valid ? Text : Muted);
-            AnchorRight(load.GetComponent<RectTransform>(), -112f, 0f, 96f, 38f);
+            AnchorRight(load.GetComponent<RectTransform>(), -8f, 0f, 96f, 38f);
             load.interactable = gameSlot.Valid;
         }
-
-        Button show = MakeButton(row, "Expand", expanded ? "HIDE" : "SHOW", -8f, 19f, 96f, 38f,
-            null, PanelLight, 15f);
-        AnchorRight(show.GetComponent<RectTransform>(), -8f, 0f, 96f, 38f);
-        show.onClick.AddListener(delegate
-        {
-            expandedSlot = expandedSlot == slot ? -1 : slot;
-            Refresh();
-        });
 
         rows.Add(row.gameObject);
     }
@@ -517,7 +486,7 @@ internal sealed class SaveManagerUI
         backgroundRect.offsetMax = Vector2.zero;
         Image background = backgroundRect.gameObject.AddComponent<Image>();
         background.color = index % 2 == 0 ? Row : RowAlt;
-        background.raycastTarget = true;
+        background.raycastTarget = false;
 
         RectTransform accent = CreateRect(row, "Accent", new Vector2(0f, 0f), new Vector2(0f, 1f),
             new Vector2(0f, 0.5f), new Vector2(20f, 0f), new Vector2(3f, -16f));

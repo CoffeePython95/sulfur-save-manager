@@ -1,7 +1,10 @@
 using PerfectRandom.Sulfur.Core;
 using PerfectRandom.Sulfur.Core.UI;
 using System;
+using System.Collections;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
@@ -27,6 +30,10 @@ internal sealed class SaveManagerController : MonoBehaviour
     private PendingLoad pending;
     private float nextPendingRetry;
     private bool subscribed;
+    private GameObject loadingOverlay;
+    private TextMeshProUGUI loadingOverlayText;
+    private bool overlayActive;
+    private float overlayShownAt;
 
     internal bool IsOpen => open;
 
@@ -53,6 +60,10 @@ internal sealed class SaveManagerController : MonoBehaviour
             SceneManager.sceneLoaded -= OnSceneLoaded;
             subscribed = false;
         }
+        if (loadingOverlay != null)
+        {
+            UnityEngine.Object.Destroy(loadingOverlay);
+        }
         if (Instance == this)
         {
             Instance = null;
@@ -71,6 +82,10 @@ internal sealed class SaveManagerController : MonoBehaviour
         HandleHotkey();
         HandleEscape();
         HandlePendingLoad();
+        if (overlayActive && Time.realtimeSinceStartup - overlayShownAt > 20f)
+        {
+            HideLoadingOverlay();
+        }
     }
 
     private void ParseToggleKey()
@@ -259,6 +274,7 @@ internal sealed class SaveManagerController : MonoBehaviour
             int targetSlot = entry.Kind == SaveKind.GameSlot
                 ? entry.Slot
                 : SaveCatalog.CurrentSlotOrLast();
+            ShowLoadingOverlay("LOADING SAVE...");
             PrepareForLeavingGame();
             pending = new PendingLoad
             {
@@ -388,6 +404,7 @@ internal sealed class SaveManagerController : MonoBehaviour
             if (!loaded)
             {
                 Plugin.Log.LogWarning("Queued load failed: " + error);
+                HideLoadingOverlay();
                 Notify("Could not load save: " + error);
                 Open(false);
                 if (ui != null)
@@ -483,9 +500,111 @@ internal sealed class SaveManagerController : MonoBehaviour
 
         if (scene.name == "MainMenu")
         {
-            nextPendingRetry = Time.unscaledTime + 0.5f;
+            nextPendingRetry = Time.unscaledTime + 0.2f;
             Plugin.Log.LogInfo("Main menu loaded; save manager ready (F8).");
         }
+        else if (scene.name == "GameScene" && overlayActive)
+        {
+            StartCoroutine(HideLoadingOverlayAfter(0.75f));
+        }
+    }
+
+    private IEnumerator HideLoadingOverlayAfter(float delay)
+    {
+        yield return new WaitForSecondsRealtime(delay);
+        HideLoadingOverlay();
+    }
+
+    private void ShowLoadingOverlay(string message)
+    {
+        if (loadingOverlay == null)
+        {
+            BuildLoadingOverlay();
+        }
+        if (loadingOverlay == null)
+        {
+            return;
+        }
+
+        loadingOverlay.SetActive(true);
+        loadingOverlay.transform.SetAsLastSibling();
+        if (loadingOverlayText != null)
+        {
+            loadingOverlayText.text = message ?? "LOADING...";
+        }
+        overlayActive = true;
+        overlayShownAt = Time.realtimeSinceStartup;
+    }
+
+    private void HideLoadingOverlay()
+    {
+        overlayActive = false;
+        if (loadingOverlay != null)
+        {
+            loadingOverlay.SetActive(false);
+        }
+    }
+
+    private void BuildLoadingOverlay()
+    {
+        loadingOverlay = new GameObject("SulfurSaveManagerLoadingOverlay", typeof(RectTransform),
+            typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        UnityEngine.Object.DontDestroyOnLoad(loadingOverlay);
+
+        Canvas canvas = loadingOverlay.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 50000;
+
+        CanvasScaler scaler = loadingOverlay.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+        scaler.matchWidthOrHeight = 0.5f;
+
+        GameObject black = new GameObject("Black", typeof(RectTransform), typeof(Image));
+        RectTransform blackRect = black.GetComponent<RectTransform>();
+        blackRect.SetParent(loadingOverlay.transform, false);
+        blackRect.anchorMin = Vector2.zero;
+        blackRect.anchorMax = Vector2.one;
+        blackRect.offsetMin = Vector2.zero;
+        blackRect.offsetMax = Vector2.zero;
+        Image blackImage = black.GetComponent<Image>();
+        blackImage.color = Color.black;
+        blackImage.raycastTarget = true;
+
+        GameObject textObject = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
+        RectTransform textRect = textObject.GetComponent<RectTransform>();
+        textRect.SetParent(loadingOverlay.transform, false);
+        textRect.anchorMin = Vector2.zero;
+        textRect.anchorMax = Vector2.one;
+        textRect.offsetMin = new Vector2(0f, 40f);
+        textRect.offsetMax = new Vector2(0f, -260f);
+
+        loadingOverlayText = textObject.GetComponent<TextMeshProUGUI>();
+        TMP_FontAsset font = TMP_Settings.defaultFontAsset;
+        if (font == null)
+        {
+            TMP_Text[] existing = UnityEngine.Object.FindObjectsByType<TMP_Text>(
+                FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (TMP_Text text in existing)
+            {
+                if (text != null && text.font != null)
+                {
+                    font = text.font;
+                    break;
+                }
+            }
+        }
+        if (font != null)
+        {
+            loadingOverlayText.font = font;
+        }
+        loadingOverlayText.fontSize = 30f;
+        loadingOverlayText.color = new Color(0.96f, 0.79f, 0.28f, 1f);
+        loadingOverlayText.alignment = TextAlignmentOptions.Center;
+        loadingOverlayText.text = "LOADING SAVE...";
+
+        loadingOverlay.SetActive(false);
     }
 
     private static bool IsInGame()
