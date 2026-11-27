@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace SulfurSaveManager;
@@ -32,10 +33,6 @@ internal sealed class SaveManagerUI
     private ScrollRect scroll;
     private TMP_FontAsset font;
     private int expandedSlot = -1;
-    private GameObject renameDialog;
-    private TMP_InputField renameInput;
-    private TextMeshProUGUI renameError;
-    private SaveEntry renameTarget;
     private bool built;
 
     internal SaveManagerUI(SaveManagerController controller)
@@ -87,11 +84,7 @@ internal sealed class SaveManagerUI
 
     internal void Close()
     {
-        if (renameDialog != null)
-        {
-            renameDialog.SetActive(false);
-            renameTarget = null;
-        }
+        SetTextCursor(false);
         if (root != null)
         {
             root.SetActive(false);
@@ -100,6 +93,7 @@ internal sealed class SaveManagerUI
 
     internal void Destroy()
     {
+        SetTextCursor(false);
         if (root != null)
         {
             UnityEngine.Object.Destroy(root);
@@ -112,10 +106,6 @@ internal sealed class SaveManagerUI
         footerText = null;
         listContent = null;
         scroll = null;
-        renameDialog = null;
-        renameInput = null;
-        renameError = null;
-        renameTarget = null;
         rows.Clear();
         expandedSlot = -1;
         built = false;
@@ -396,94 +386,7 @@ internal sealed class SaveManagerUI
         SetRect(footerText.rectTransform, 850f, 712f, 318f, 22f);
         footerText.overflowMode = TextOverflowModes.Ellipsis;
 
-        BuildRenameDialog();
         root.SetActive(false);
-    }
-
-    private void BuildRenameDialog()
-    {
-        renameDialog = Stretch(root.transform, "RenameDialog").gameObject;
-        Image dim = renameDialog.AddComponent<Image>();
-        dim.color = new Color(0f, 0f, 0f, 0.72f);
-        dim.raycastTarget = true;
-
-        RectTransform box = CreateRect(renameDialog.transform, "Box", new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(620f, 250f));
-        Image boxImage = box.gameObject.AddComponent<Image>();
-        boxImage.color = Panel;
-        Outline boxOutline = box.gameObject.AddComponent<Outline>();
-        boxOutline.effectColor = new Color(Accent.r, Accent.g, Accent.b, 0.4f);
-        boxOutline.effectDistance = new Vector2(2f, -2f);
-
-        TextMeshProUGUI title = CreateText(box, "Title", "Rename Save", 26f,
-            TextAlignmentOptions.Left, Text);
-        SetRect(title.rectTransform, 28f, 16f, 500f, 36f);
-        title.fontStyle = FontStyles.Bold;
-
-        renameInput = MakeInput(box, 28f, 62f, 564f, 44f);
-        renameInput.onSubmit.AddListener(delegate { ConfirmRename(); });
-
-        renameError = CreateText(box, "Error", "", 15f, TextAlignmentOptions.Left, Danger);
-        SetRect(renameError.rectTransform, 28f, 112f, 564f, 22f);
-
-        MakeButton(box, "Cancel", "CANCEL", 28f, 188f, 180f, 42f,
-            delegate { CloseRenameDialog(); }, PanelLight, 16f);
-        MakeButton(box, "Confirm", "RENAME", 412f, 188f, 180f, 42f, ConfirmRename,
-            Accent, 16f, Background);
-
-        renameDialog.SetActive(false);
-    }
-
-    private void ShowRenameDialog(SaveEntry entry)
-    {
-        if (entry == null || entry.Kind == SaveKind.GameSlot)
-        {
-            return;
-        }
-
-        EnsureBuilt();
-        renameTarget = entry;
-        renameError.text = "";
-        renameInput.text = entry.Name;
-        renameDialog.SetActive(true);
-        renameDialog.transform.SetAsLastSibling();
-        renameInput.ActivateInputField();
-        renameInput.Select();
-    }
-
-    internal bool CloseRenameDialog()
-    {
-        if (renameDialog == null || !renameDialog.activeSelf)
-        {
-            return false;
-        }
-
-        renameDialog.SetActive(false);
-        renameTarget = null;
-        if (renameError != null)
-        {
-            renameError.text = "";
-        }
-        return true;
-    }
-
-    private void ConfirmRename()
-    {
-        if (renameTarget == null)
-        {
-            return;
-        }
-
-        if (!controller.RenameSave(renameTarget, renameInput.text, out string error))
-        {
-            renameError.text = error ?? "Could not rename the save.";
-            return;
-        }
-
-        string newName = renameTarget.Name;
-        CloseRenameDialog();
-        SetStatus("Renamed save to '" + newName + "'.", false);
-        Refresh();
     }
 
     private void AddEmptyRow(string message)
@@ -538,10 +441,10 @@ internal sealed class SaveManagerUI
         if (gameSlot != null)
         {
             Button load = MakeButton(row, "LoadSlot", gameSlot.Valid ? "LOAD" : "INVALID",
-                -8f, 19f, 96f, 38f, delegate { controller.LoadSave(gameSlot); },
+                -8f, 18f, 120f, 42f, delegate { controller.LoadSave(gameSlot); },
                 gameSlot.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f),
-                15f, gameSlot.Valid ? Text : Muted);
-            AnchorRight(load.GetComponent<RectTransform>(), -8f, 0f, 96f, 38f);
+                17f, gameSlot.Valid ? Text : Muted);
+            AnchorRight(load.GetComponent<RectTransform>(), -8f, 0f, 120f, 42f);
             load.interactable = gameSlot.Valid;
         }
 
@@ -597,17 +500,26 @@ internal sealed class SaveManagerUI
         background.color = index % 2 == 0 ? Row : RowAlt;
         background.raycastTarget = false;
 
-        RectTransform accent = CreateRect(row, "Accent", new Vector2(0f, 0f), new Vector2(0f, 1f),
-            new Vector2(0f, 0.5f), new Vector2(20f, 0f), new Vector2(3f, -16f));
-        Image accentImage = accent.gameObject.AddComponent<Image>();
-        accentImage.color = entry.Kind == SaveKind.Auto ? Muted : Accent;
-        accentImage.raycastTarget = false;
+        // Thin left indicator: muted for automatic, gold for permanent. On an
+        // automatic save the whole narrow strip is clickable to keep it.
+        RectTransform marker = CreateRect(row, "Marker", new Vector2(0f, 0f), new Vector2(0f, 1f),
+            new Vector2(0f, 0.5f), new Vector2(18f, 0f), new Vector2(18f, -16f));
+        Image markerHit = marker.gameObject.AddComponent<Image>();
+        markerHit.color = Color.clear;
+        markerHit.raycastTarget = entry.Kind == SaveKind.Auto;
+        RectTransform markerLine = CreateRect(marker, "Line", new Vector2(0f, 0f), new Vector2(0f, 1f),
+            new Vector2(0f, 0.5f), new Vector2(7f, 0f), new Vector2(4f, 0f));
+        Image markerLineImage = markerLine.gameObject.AddComponent<Image>();
+        markerLineImage.color = entry.Kind == SaveKind.Auto ? Muted : Accent;
+        markerLineImage.raycastTarget = false;
+        if (entry.Kind == SaveKind.Auto)
+        {
+            Button keep = marker.gameObject.AddComponent<Button>();
+            keep.targetGraphic = markerHit;
+            keep.onClick.AddListener(delegate { controller.PromoteSave(entry); });
+        }
 
-        string titleText = entry.Name;
-        TextMeshProUGUI title = CreateText(row, "Name", titleText, 19f, TextAlignmentOptions.Left,
-            entry.Valid ? Text : Danger);
-        SetRect(title.rectTransform, 44f, 6f, 470f, 28f);
-        title.overflowMode = TextOverflowModes.Ellipsis;
+        MakeInlineNameInput(row, entry);
 
         string flags = entry.HardcoreDead ? "  -  HARDCORE DEAD" : "";
         string info = entry.KindLabel + "  -  Slot " + entry.Slot + "  -  " +
@@ -620,52 +532,124 @@ internal sealed class SaveManagerUI
 
         TextMeshProUGUI infoLabel = CreateText(row, "Info", info, 14f, TextAlignmentOptions.Left,
             entry.Valid ? Muted : Danger);
-        SetRect(infoLabel.rectTransform, 44f, 34f, 580f, 22f);
+        SetRect(infoLabel.rectTransform, 44f, 34f, 600f, 22f);
         infoLabel.overflowMode = TextOverflowModes.Ellipsis;
 
-        float renameX = entry.Kind == SaveKind.Auto ? -320f : -216f;
-        Button rename = MakeButton(row, "Rename", "RENAME", renameX, 14f, 96f, 38f,
-            delegate { ShowRenameDialog(entry); }, PanelLight, 14f, Accent);
-        AnchorRight(rename.GetComponent<RectTransform>(), renameX, 0f, 96f, 38f);
-
-        if (entry.Kind == SaveKind.Auto && entry.Valid)
-        {
-            Button keep = MakeButton(row, "Keep", "KEEP", -218f, 14f, 96f, 38f,
-                delegate { controller.PromoteSave(entry); },
-                new Color(0.30f, 0.26f, 0.13f, 1f), 15f, Accent);
-            AnchorRight(keep.GetComponent<RectTransform>(), -218f, 0f, 96f, 38f);
-        }
-
+        bool hasDelete = entry.Kind == SaveKind.Manual;
+        float loadX = hasDelete ? -54f : -8f;
         Button load = MakeButton(row, "Load", entry.Valid ? "LOAD" : "INVALID",
-            -112f, 14f, 96f, 38f, delegate { controller.LoadSave(entry); },
-            entry.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f), 15f,
+            loadX, 12f, 120f, 42f, delegate { controller.LoadSave(entry); },
+            entry.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f), 17f,
             entry.Valid ? Text : Muted);
-        AnchorRight(load.GetComponent<RectTransform>(), -112f, 0f, 96f, 38f);
+        AnchorRight(load.GetComponent<RectTransform>(), loadX, 0f, 120f, 42f);
         load.interactable = entry.Valid;
 
-        bool armed = false;
-        float armUntil = 0f;
-        Button delete = MakeButton(row, "Delete", "DELETE", -8f, 14f, 96f, 38f, null,
-            new Color(0.28f, 0.14f, 0.14f, 1f), 15f, Danger);
-        AnchorRight(delete.GetComponent<RectTransform>(), -8f, 0f, 96f, 38f);
-        TextMeshProUGUI deleteLabel = delete.GetComponentInChildren<TextMeshProUGUI>();
-        delete.onClick.AddListener(delegate
+        if (hasDelete)
         {
-            if (!armed || Time.unscaledTime > armUntil)
-            {
-                armed = true;
-                armUntil = Time.unscaledTime + 2.5f;
-                deleteLabel.text = "SURE?";
-                SetStatus("Click DELETE again to move '" + entry.Name + "' to the trash folder.", false);
-                return;
-            }
-
-            armed = false;
-            deleteLabel.text = "DELETE";
-            controller.DeleteSave(entry);
-        });
+            Button delete = MakeButton(row, "Delete", "X", -8f, 12f, 38f, 42f,
+                delegate { controller.DeleteSave(entry); },
+                new Color(0.55f, 0.12f, 0.12f, 1f), 20f, Text);
+            AnchorRight(delete.GetComponent<RectTransform>(), -8f, 0f, 38f, 42f);
+        }
 
         rows.Add(row.gameObject);
+    }
+
+    private void MakeInlineNameInput(RectTransform row, SaveEntry entry)
+    {
+        RectTransform rect = CreateRect(row, "NameInput", new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(0f, 1f), new Vector2(44f, -4f), new Vector2(520f, 30f));
+        Image background = rect.gameObject.AddComponent<Image>();
+        background.color = Color.clear;
+        background.raycastTarget = true;
+
+        TMP_InputField input = rect.gameObject.AddComponent<TMP_InputField>();
+        input.lineType = TMP_InputField.LineType.SingleLine;
+        input.characterLimit = 40;
+        input.restoreOriginalTextOnEscape = true;
+        input.caretWidth = 2;
+
+        RectTransform area = CreateRect(rect, "TextArea", Vector2.zero, Vector2.one,
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-4f, -2f));
+        area.gameObject.AddComponent<RectMask2D>();
+
+        RectTransform textRect = Stretch(area, "Text");
+        TextMeshProUGUI text = textRect.gameObject.AddComponent<TextMeshProUGUI>();
+        text.font = font;
+        text.fontSize = 19f;
+        text.color = entry.Valid ? Text : Danger;
+        text.alignment = TextAlignmentOptions.MidlineLeft;
+        text.raycastTarget = false;
+
+        input.textViewport = area;
+        input.textComponent = text;
+        input.text = entry.Name;
+        input.pointSize = 19f;
+
+        Color normalTextColor = entry.Valid ? Text : Danger;
+        string committedName = entry.Name;
+        bool handling = false;
+
+        Action commit = delegate
+        {
+            if (handling)
+            {
+                return;
+            }
+            handling = true;
+            try
+            {
+                string value = input.text == null ? null : input.text.Trim();
+                if (string.IsNullOrEmpty(value) || value == committedName)
+                {
+                    input.text = committedName;
+                    return;
+                }
+
+                if (controller.RenameSave(entry, value, out string error))
+                {
+                    committedName = entry.Name;
+                    input.text = entry.Name;
+                    SetStatus("Renamed save to '" + entry.Name + "'.", false);
+                }
+                else
+                {
+                    input.text = committedName;
+                    SetStatus(error ?? "Could not rename the save.", true);
+                }
+            }
+            finally
+            {
+                handling = false;
+            }
+        };
+
+        Action<bool> setHover = delegate(bool hover)
+        {
+            background.color = hover ? Color.white : Color.clear;
+            text.color = hover ? Background : normalTextColor;
+            input.caretColor = hover ? Background : normalTextColor;
+            SetTextCursor(hover);
+        };
+
+        input.onEndEdit.AddListener(delegate(string _) { commit(); setHover(input.isFocused); });
+        input.onSubmit.AddListener(delegate(string _) { commit(); });
+        input.onSelect.AddListener(delegate(string _) { setHover(true); });
+        input.onDeselect.AddListener(delegate(string _) { commit(); setHover(false); });
+
+        EventTrigger hoverTrigger = rect.gameObject.AddComponent<EventTrigger>();
+        EventTrigger.Entry enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+        enter.callback.AddListener(delegate { setHover(true); });
+        hoverTrigger.triggers.Add(enter);
+        EventTrigger.Entry exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+        exit.callback.AddListener(delegate
+        {
+            if (!input.isFocused)
+            {
+                setHover(false);
+            }
+        });
+        hoverTrigger.triggers.Add(exit);
     }
 
     private void CreateManualSave()
@@ -834,6 +818,77 @@ internal sealed class SaveManagerUI
         rect.offsetMin = Vector2.zero;
         rect.offsetMax = Vector2.zero;
         return rect;
+    }
+
+    private static Texture2D textCursorTexture;
+
+    private static void SetTextCursor(bool show)
+    {
+        try
+        {
+            if (!show)
+            {
+                Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+                return;
+            }
+
+            if (textCursorTexture == null)
+            {
+                textCursorTexture = CreateTextCursorTexture();
+            }
+            Cursor.SetCursor(textCursorTexture,
+                new Vector2(textCursorTexture.width * 0.5f, textCursorTexture.height * 0.5f),
+                CursorMode.Auto);
+        }
+        catch
+        {
+        }
+    }
+
+    private static Texture2D CreateTextCursorTexture()
+    {
+        const int size = 32;
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        Color clear = new Color(0f, 0f, 0f, 0f);
+        Color black = new Color(0f, 0f, 0f, 1f);
+        Color white = new Color(1f, 1f, 1f, 1f);
+        var pixels = new Color[size * size];
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            pixels[i] = clear;
+        }
+
+        // Black outline.
+        for (int y = 5; y <= 26; y++)
+        {
+            for (int x = 14; x <= 17; x++) pixels[y * size + x] = black;
+        }
+        for (int y = 5; y <= 7; y++)
+        {
+            for (int x = 9; x <= 22; x++) pixels[y * size + x] = black;
+        }
+        for (int y = 24; y <= 26; y++)
+        {
+            for (int x = 9; x <= 22; x++) pixels[y * size + x] = black;
+        }
+
+        // White core.
+        for (int y = 6; y <= 25; y++)
+        {
+            for (int x = 15; x <= 16; x++) pixels[y * size + x] = white;
+        }
+        for (int y = 6; y <= 7; y++)
+        {
+            for (int x = 10; x <= 21; x++) pixels[y * size + x] = white;
+        }
+        for (int y = 24; y <= 25; y++)
+        {
+            for (int x = 10; x <= 21; x++) pixels[y * size + x] = white;
+        }
+
+        texture.SetPixels(pixels);
+        texture.Apply();
+        return texture;
     }
 
     private static string FormatPlaytime(double seconds)

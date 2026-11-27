@@ -55,19 +55,22 @@ From this repository you can build and install with:
 - **Create Save** makes a permanent save from the current run. Permanent
   saves are unlimited. New manual and automatic saves are named after the
   current location when the game exposes one (for example Church or Caves).
-- **Rename** on a manual or automatic save opens a name dialog. Renaming the
-  save does not change its file, only the name shown in the manager. Game-slot
-  rows keep the game's own location-based naming.
+- Hover a save name to make it an editable white field, then click and type
+  directly. The new name is stored when you click away or press Enter; there is
+  no separate rename/confirm button. Game-slot rows keep the game's own
+  location-based naming.
+- The thin left indicator is grey for automatic backups and gold for
+  permanent saves. Click the grey strip on an automatic backup to keep it
+  permanently.
+- The red **X** on permanent saves moves them to the trash folder. Automatic
+  backups have no delete button; they are trimmed automatically.
 - Existing saves using the old default names are migrated to location names
   when they are first listed; custom names are left alone.
-- **Keep** promotes an automatic backup to a permanent save so it will not be
-  trimmed.
 - **Load** on a slot row loads the current game save. **Load** on a sub-row
-  loads that manual/auto snapshot. From inside a run the manager saves first,
-  then reloads the selected slot; the selected file is staged before that, so
-  trimming auto backups cannot invalidate the load.
-- **Delete** moves manual/auto saves to the mod's trash folder. Game slots
-  must be deleted from the game's own save selector.
+  loads that manual/auto snapshot. Load buttons are larger for easier use.
+  From inside a run the manager saves first, then reloads the selected slot;
+  the selected file is staged before that, so trimming auto backups cannot
+  invalidate the load.
 
 `Esc` closes the window. The config file is
 `BepInEx\config\sulfur.save_manager.cfg`.
