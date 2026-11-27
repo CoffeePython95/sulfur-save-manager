@@ -441,10 +441,13 @@ internal sealed class SaveManagerUI
         if (gameSlot != null)
         {
             Button load = MakeButton(row, "LoadSlot", gameSlot.Valid ? "LOAD" : "INVALID",
-                -60f, 18f, 120f, 42f, delegate { controller.LoadSave(gameSlot); },
+                -56f, 16f, 140f, 46f, delegate { controller.LoadSave(gameSlot); },
                 gameSlot.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f),
-                17f, gameSlot.Valid ? Text : Muted);
-            AnchorRight(load.GetComponent<RectTransform>(), -60f, 0f, 120f, 42f);
+                18f, gameSlot.Valid ? Text : Muted);
+            AnchorRight(load.GetComponent<RectTransform>(), -56f, 0f, 140f, 46f);
+            Outline loadBorder = load.gameObject.AddComponent<Outline>();
+            loadBorder.effectColor = new Color(0.78f, 0.78f, 0.78f, 0.55f);
+            loadBorder.effectDistance = new Vector2(2f, -2f);
             load.interactable = gameSlot.Valid;
         }
 
@@ -494,8 +497,8 @@ internal sealed class SaveManagerUI
 
         RectTransform backgroundRect = CreateRect(row, "Background", Vector2.zero, Vector2.one,
             new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-        backgroundRect.offsetMin = new Vector2(52f, 0f);
-        backgroundRect.offsetMax = new Vector2(-52f, 0f);
+        backgroundRect.offsetMin = new Vector2(44f, 0f);
+        backgroundRect.offsetMax = new Vector2(-44f, 0f);
         Image background = backgroundRect.gameObject.AddComponent<Image>();
         background.color = index % 2 == 0 ? Row : RowAlt;
         background.raycastTarget = false;
@@ -505,17 +508,31 @@ internal sealed class SaveManagerUI
         bool isAuto = entry.Kind == SaveKind.Auto;
         if (isAuto)
         {
-            MakeButton(row, "KeepMark", "OK", 4f, 16f, 44f, 34f,
+            Button keep = MakeButton(row, "KeepMark", "", 14f, 11f, 30f, 44f,
                 delegate { controller.PromoteSave(entry); },
-                new Color(0.85f, 0.85f, 0.85f, 1f), 13f, Background);
+                new Color(0.88f, 0.88f, 0.88f, 1f), 15f, Background);
+            ApplyIndicatorRounding(keep.GetComponent<Image>(), true);
+            ShowIconOnHover(keep, AddCheckIcon(keep, 22f, Background));
+
+            // Pressed-in, non-interactive state of the red X control.
+            RectTransform pressedRemove = CreateRect(row, "RemoveMark", new Vector2(1f, 0f), new Vector2(1f, 1f),
+                new Vector2(1f, 0.5f), new Vector2(-38f, 0f), new Vector2(6f, -22f));
+            Image pressedRemoveImage = pressedRemove.gameObject.AddComponent<Image>();
+            pressedRemoveImage.color = new Color(0.58f, 0.32f, 0.32f, 1f);
+            pressedRemoveImage.raycastTarget = false;
+            ApplyIndicatorRounding(pressedRemoveImage, false);
         }
         else
         {
-            MakeButton(row, "KeepMark", "OK", 16f, 16f, 32f, 34f,
-                delegate { SetStatus("This save is already permanent.", false); },
-                Accent, 13f, Background);
+            // Pressed-in, non-interactive state of the keep control.
+            RectTransform pressedKeep = CreateRect(row, "KeepMark", new Vector2(0f, 0f), new Vector2(0f, 1f),
+                new Vector2(0f, 0.5f), new Vector2(38f, 0f), new Vector2(6f, -22f));
+            Image pressedKeepImage = pressedKeep.gameObject.AddComponent<Image>();
+            pressedKeepImage.color = Accent;
+            pressedKeepImage.raycastTarget = false;
+            ApplyIndicatorRounding(pressedKeepImage, true);
 
-            Button remove = MakeButton(row, "RemoveMark", "X", -4f, 16f, 40f, 34f,
+            Button remove = MakeButton(row, "RemoveMark", "X", -18f, 11f, 26f, 44f,
                 delegate
                 {
                     if (entry.PromotedFromAuto)
@@ -528,7 +545,11 @@ internal sealed class SaveManagerUI
                     }
                 },
                 new Color(0.62f, 0.12f, 0.12f, 1f), 18f, Text);
-            AnchorRight(remove.GetComponent<RectTransform>(), -4f, 0f, 40f, 34f);
+            AnchorRight(remove.GetComponent<RectTransform>(), -18f, 0f, 26f, 44f);
+            ApplyIndicatorRounding(remove.GetComponent<Image>(), false);
+            TextMeshProUGUI xLabel = remove.GetComponentInChildren<TextMeshProUGUI>();
+            xLabel.fontStyle = FontStyles.Bold;
+            ShowIconOnHover(remove, xLabel.gameObject);
         }
 
         MakeInlineNameInput(row, entry);
@@ -544,15 +565,18 @@ internal sealed class SaveManagerUI
 
         TextMeshProUGUI infoLabel = CreateText(row, "Info", info, 14f, TextAlignmentOptions.Left,
             entry.Valid ? Muted : Danger);
-        SetRect(infoLabel.rectTransform, 60f, 34f, 600f, 22f);
+        SetRect(infoLabel.rectTransform, 52f, 34f, 600f, 22f);
         infoLabel.overflowMode = TextOverflowModes.Ellipsis;
 
-        float loadX = -60f;
+        float loadX = -56f;
         Button load = MakeButton(row, "Load", entry.Valid ? "LOAD" : "INVALID",
-            loadX, 12f, 120f, 42f, delegate { controller.LoadSave(entry); },
-            entry.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f), 17f,
+            loadX, 10f, 140f, 46f, delegate { controller.LoadSave(entry); },
+            entry.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f), 18f,
             entry.Valid ? Text : Muted);
-        AnchorRight(load.GetComponent<RectTransform>(), loadX, 0f, 120f, 42f);
+        AnchorRight(load.GetComponent<RectTransform>(), loadX, 0f, 140f, 46f);
+        Outline loadBorder = load.gameObject.AddComponent<Outline>();
+        loadBorder.effectColor = new Color(0.78f, 0.78f, 0.78f, 0.55f);
+        loadBorder.effectDistance = new Vector2(2f, -2f);
         load.interactable = entry.Valid;
 
         rows.Add(row.gameObject);
@@ -561,7 +585,7 @@ internal sealed class SaveManagerUI
     private void MakeInlineNameInput(RectTransform row, SaveEntry entry)
     {
         RectTransform rect = CreateRect(row, "NameInput", new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(0f, 1f), new Vector2(60f, -4f), new Vector2(520f, 30f));
+            new Vector2(0f, 1f), new Vector2(52f, -4f), new Vector2(520f, 30f));
         Image background = rect.gameObject.AddComponent<Image>();
         background.color = Color.clear;
         background.raycastTarget = true;
@@ -823,6 +847,158 @@ internal sealed class SaveManagerUI
         return rect;
     }
 
+    private static Sprite checkSprite;
+    private static Sprite leftIndicatorSprite;
+    private static Sprite rightIndicatorSprite;
+
+    private static void ApplyIndicatorRounding(Image image, bool left)
+    {
+        if (image == null)
+        {
+            return;
+        }
+
+        if (leftIndicatorSprite == null)
+        {
+            leftIndicatorSprite = CreateRoundedSideSprite(true);
+        }
+        if (rightIndicatorSprite == null)
+        {
+            rightIndicatorSprite = CreateRoundedSideSprite(false);
+        }
+
+        image.sprite = left ? leftIndicatorSprite : rightIndicatorSprite;
+        image.type = Image.Type.Simple;
+    }
+
+    private static Sprite CreateRoundedSideSprite(bool left)
+    {
+        const int size = 32;
+        const float radius = 6f;
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        var pixels = new Color[size * size];
+        Color fill = Color.white;
+        Color clear = new Color(1f, 1f, 1f, 0f);
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float localX = left ? x : size - 1 - x;
+                bool inside = true;
+                if (localX < radius)
+                {
+                    if (y < radius)
+                    {
+                        float dx = localX - radius;
+                        float dy = y - radius;
+                        inside = dx * dx + dy * dy <= radius * radius;
+                    }
+                    else if (y >= size - radius)
+                    {
+                        float dx = localX - radius;
+                        float dy = y - (size - radius - 1);
+                        inside = dx * dx + dy * dy <= radius * radius;
+                    }
+                }
+                pixels[y * size + x] = inside ? fill : clear;
+            }
+        }
+
+        texture.SetPixels(pixels);
+        texture.Apply();
+        return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    private static GameObject AddCheckIcon(Button button, float size, Color color)
+    {
+        if (button == null)
+        {
+            return null;
+        }
+
+        if (checkSprite == null)
+        {
+            checkSprite = CreateCheckSprite();
+        }
+
+        GameObject icon = new GameObject("Check", typeof(RectTransform), typeof(Image));
+        RectTransform rect = icon.GetComponent<RectTransform>();
+        rect.SetParent(button.transform, false);
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = new Vector2(size, size);
+        Image image = icon.GetComponent<Image>();
+        image.sprite = checkSprite;
+        image.color = color;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
+        icon.SetActive(false);
+        return icon;
+    }
+
+    private static void ShowIconOnHover(Button button, GameObject icon)
+    {
+        if (button == null || icon == null)
+        {
+            return;
+        }
+
+        icon.SetActive(false);
+        HoverIconBehaviour hover = button.gameObject.AddComponent<HoverIconBehaviour>();
+        hover.Icon = icon;
+    }
+
+    private static Sprite CreateCheckSprite()
+    {
+        const int size = 24;
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        var pixels = new Color[size * size];
+        Color clear = new Color(0f, 0f, 0f, 0f);
+        Color white = new Color(1f, 1f, 1f, 1f);
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            pixels[i] = clear;
+        }
+
+        DrawThickLine(pixels, size, 4, 11, 9, 6, 2f, white);
+        DrawThickLine(pixels, size, 9, 6, 20, 18, 2f, white);
+
+        texture.SetPixels(pixels);
+        texture.Apply();
+        return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    private static void DrawThickLine(Color[] pixels, int size, int x0, int y0, int x1, int y1,
+        float thickness, Color color)
+    {
+        int steps = Mathf.Max(Mathf.Abs(x1 - x0), Mathf.Abs(y1 - y0)) * 2;
+        for (int step = 0; step <= steps; step++)
+        {
+            float t = steps == 0 ? 0f : (float)step / steps;
+            int cx = Mathf.RoundToInt(Mathf.Lerp(x0, x1, t));
+            int cy = Mathf.RoundToInt(Mathf.Lerp(y0, y1, t));
+            int radius = Mathf.CeilToInt(thickness);
+            for (int oy = -radius; oy <= radius; oy++)
+            {
+                for (int ox = -radius; ox <= radius; ox++)
+                {
+                    if (ox * ox + oy * oy > thickness * thickness)
+                    {
+                        continue;
+                    }
+                    int px = cx + ox;
+                    int py = cy + oy;
+                    if (px >= 0 && px < size && py >= 0 && py < size)
+                    {
+                        pixels[py * size + px] = color;
+                    }
+                }
+            }
+        }
+    }
+
     private static Texture2D textCursorTexture;
 
     private static void SetTextCursor(bool show)
@@ -904,5 +1080,26 @@ internal sealed class SaveManagerUI
         return t.TotalHours >= 1
             ? string.Format("{0}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds)
             : string.Format("{0}:{1:00}", t.Minutes, t.Seconds);
+    }
+}
+
+internal sealed class HoverIconBehaviour : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+{
+    internal GameObject Icon;
+
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        if (Icon != null)
+        {
+            Icon.SetActive(true);
+        }
+    }
+
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        if (Icon != null)
+        {
+            Icon.SetActive(false);
+        }
     }
 }

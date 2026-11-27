@@ -512,11 +512,12 @@ internal static class SaveCatalog
         try
         {
             SaveEntry demoted = CopySnapshot(entry.FilePath, entry.Slot, SaveKind.Auto, entry.Name,
-                data, out error, DateTime.Now);
+                data, out error, entry.Created, trimAuto: false);
             if (demoted == null)
             {
                 return null;
             }
+            TrimAutoBackups(demoted.FilePath);
 
             try
             {
@@ -609,7 +610,7 @@ internal static class SaveCatalog
     }
 
     private static SaveEntry CopySnapshot(string sourcePath, int slot, SaveKind kind, string name,
-        SulfurSaveState data, out string error, DateTime? created = null)
+        SulfurSaveState data, out string error, DateTime? created = null, bool trimAuto = true)
     {
         error = null;
         EnsureFolders();
@@ -645,7 +646,7 @@ internal static class SaveCatalog
         ApplyData(entry, data);
         SaveMeta(entry, ComputeHash(destination));
 
-        if (kind == SaveKind.Auto)
+        if (kind == SaveKind.Auto && trimAuto)
         {
             TrimAutoBackups();
         }
@@ -653,7 +654,7 @@ internal static class SaveCatalog
         return entry;
     }
 
-    internal static void TrimAutoBackups()
+    internal static void TrimAutoBackups(string keepPath = null)
     {
         int max = Plugin.AutoBackupMax != null ? Plugin.AutoBackupMax.Value : 25;
         if (max == 0)
@@ -681,20 +682,28 @@ internal static class SaveCatalog
             return string.CompareOrdinal(AutoSortKey(a), AutoSortKey(b));
         });
         int remove = files.Length - max;
-        for (int i = 0; i < remove; i++)
+        int index = 0;
+        while (remove > 0 && index < files.Length)
         {
+            string file = files[index++];
+            if (!string.IsNullOrEmpty(keepPath) && PathsEqual(file, keepPath))
+            {
+                continue;
+            }
+
             try
             {
-                File.Delete(files[i]);
-                string meta = files[i] + MetaSuffix;
+                File.Delete(file);
+                string meta = file + MetaSuffix;
                 if (File.Exists(meta))
                 {
                     File.Delete(meta);
                 }
+                remove--;
             }
             catch (Exception ex)
             {
-                Plugin.Log.LogWarning("Could not trim old autosave " + files[i] + ": " + ex.Message);
+                Plugin.Log.LogWarning("Could not trim old autosave " + file + ": " + ex.Message);
             }
         }
     }

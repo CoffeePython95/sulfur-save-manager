@@ -59,13 +59,17 @@ From this repository you can build and install with:
   directly. The new name is stored when you click away or press Enter; there is
   no separate rename/confirm button. Game-slot rows keep the game's own
   location-based naming.
-- The left indicator is a wide white **OK** block for automatic backups and a
-  shorter gold **OK** block for permanent saves. Click the white OK block on an
-  automatic backup to keep it permanently.
-- Permanent saves get a red **X** block on the right. Pressing it returns a save
-  that was promoted from an auto-backup to automatic status. Pressing it on a
-  save the user created manually moves that save to the trash folder. Automatic
-  backups themselves have no delete control and are trimmed automatically.
+- Automatic backups have a wide white keep button on the left. Its check
+  symbol appears only while hovering; click it to keep the backup permanently.
+- Pressed-in states are thin non-interactive strips: a thin gold strip means
+  the save is permanent, and a thin pale-red strip means the remove side is
+  inactive. The indicator strips touch the save bar on both sides.
+- Permanent saves get a wide red remove button on the right. Its X symbol
+  appears only while hovering. Pressing it returns a save that was promoted
+  from an auto-backup to automatic status. Pressing it on a save the user
+  created manually moves that save to the trash folder. Automatic backups
+  themselves have no delete control and are trimmed automatically.
+- Load buttons are larger, outlined, and inset from the right side of the bar.
 - Existing saves using the old default names are migrated to location names
   when they are first listed; custom names are left alone.
 - **Load** on a slot row loads the current game save. **Load** on a sub-row
