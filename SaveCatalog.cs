@@ -6,6 +6,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace SulfurSaveManager;
 
@@ -104,7 +105,8 @@ internal static class SaveCatalog
 
     internal static string CurrentLocationName()
     {
-        if (GameManager.Instance != null && GameManager.Instance.currentEnvironment != null)
+        if (IsInGameScene() && GameManager.Instance != null &&
+            GameManager.Instance.currentEnvironment != null)
         {
             return LocationName(GameManager.Instance.currentEnvironment.id);
         }
@@ -120,6 +122,11 @@ internal static class SaveCatalog
             return LocationName(data.RESUME_ENVIRONMENT);
         }
         return null;
+    }
+
+    private static bool IsInGameScene()
+    {
+        return SceneManager.GetActiveScene().name == "GameScene";
     }
 
     internal static string LocationName(WorldEnvironmentIds environment)
@@ -817,21 +824,24 @@ internal static class SaveCatalog
 
     internal static bool IsChurchEnvironment(WorldEnvironmentIds environment)
     {
-        return environment == WorldEnvironmentIds.None ||
-               environment == WorldEnvironmentIds.ChurchHub;
+        return environment == WorldEnvironmentIds.ChurchHub;
+    }
+
+    internal static bool IsChurchEnvironmentNow(SulfurSaveState data)
+    {
+        // RESUME_ENVIRONMENT is the respawn point, not necessarily the area
+        // the player is in. While in a run the live environment is reliable.
+        if (IsInGameScene() && GameManager.Instance != null &&
+            GameManager.Instance.currentEnvironment != null)
+        {
+            return IsChurchEnvironment(GameManager.Instance.currentEnvironment.id);
+        }
+        return data != null && IsChurchEnvironment(data.RESUME_ENVIRONMENT);
     }
 
     internal static bool IsCurrentLocationChurch()
     {
-        if (SulfurSaveState.active != null)
-        {
-            return IsChurchEnvironment(SulfurSaveState.active.RESUME_ENVIRONMENT);
-        }
-        if (GameManager.Instance != null && GameManager.Instance.currentEnvironment != null)
-        {
-            return IsChurchEnvironment(GameManager.Instance.currentEnvironment.id);
-        }
-        return false;
+        return IsChurchEnvironmentNow(SulfurSaveState.active);
     }
 
     internal static List<SaveEntry> GetAutoByTag(int slot, string tag)

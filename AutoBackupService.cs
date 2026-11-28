@@ -234,7 +234,7 @@ internal sealed class AutoBackupService
         }
 
         string hash = SaveCatalog.ComputeHash(path);
-        string dataLocation = SaveCatalog.LocationName(data.RESUME_ENVIRONMENT);
+        string dataLocation = SaveCatalog.CurrentLocationName();
         if (!string.IsNullOrEmpty(dataLocation) &&
             forcedLocation.TryGetValue(slot, out string requestedLocation) &&
             string.Equals(requestedLocation, dataLocation, StringComparison.Ordinal))
@@ -243,7 +243,7 @@ internal sealed class AutoBackupService
             forcedLocationAt.Remove(slot);
         }
 
-        if (SaveCatalog.IsChurchEnvironment(data.RESUME_ENVIRONMENT))
+        if (SaveCatalog.IsChurchEnvironmentNow(data))
         {
             return TryBackupChurch(slot, path, data, hash);
         }
