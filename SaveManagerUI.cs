@@ -221,8 +221,8 @@ internal sealed class SaveManagerUI
             ? "at most every " + interval + " min"
             : "one per game save";
         string churchInfo = interval > 0
-            ? "entry + rolling + " + interval + "-min checkpoint"
-            : "entry + rolling";
+            ? "1 rolling + " + interval + "-min checkpoint"
+            : "1 rolling";
         infoText.text = "Autosave: " + (Plugin.AutoBackupEnabled.Value ? "ON" : "OFF") +
                         "  -  " + cadence +
                         "  -  Church: " + churchInfo +

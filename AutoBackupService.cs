@@ -9,9 +9,9 @@ namespace SulfurSaveManager;
 internal sealed class AutoBackupService
 {
     private const float DebounceSeconds = 2f;
-    private const string ChurchEntryTag = "church-entry";
-    private const string ChurchRollingTag = "church-rolling";
-    private const string ChurchCheckpointTag = "church-checkpoint";
+    private const string ChurchEntryTag = SaveCatalog.ChurchEntryTag;
+    private const string ChurchRollingTag = SaveCatalog.ChurchRollingTag;
+    private const string ChurchCheckpointTag = SaveCatalog.ChurchCheckpointTag;
 
     private readonly Dictionary<int, float> pending = new Dictionary<int, float>();
     private readonly Dictionary<int, bool> pendingChurch = new Dictionary<int, bool>();
@@ -36,6 +36,10 @@ internal sealed class AutoBackupService
         SaveCatalog.CleanupDeletedSlots();
         int slot = SaveCatalog.CurrentSlotOrLast();
         SaveCatalog.MigrateLegacyNames(slot);
+        for (int s = 1; s <= SulfurSaveState.MAX_SLOTS; s++)
+        {
+            SaveCatalog.CleanupChurchEntries(s);
+        }
         if (Plugin.AutoBackupEnabled.Value)
         {
             SaveCatalog.TrimAutoBackups();
@@ -297,65 +301,22 @@ internal sealed class AutoBackupService
 
     private bool TryBackupChurch(int slot, string path, SulfurSaveState data, string hash)
     {
-        // The hub writes the save constantly. Keep one snapshot for the entry
-        // to Church and one rolling snapshot for the current state instead of
-        // adding a new file for every write.
-        var entries = new List<SaveEntry>();
-        var rollings = new List<SaveEntry>();
-        var checkpoints = new List<SaveEntry>();
-        SaveEntry latest = null;
-        foreach (SaveEntry candidate in SaveCatalog.GetAuto())
+        // The hub writes the save constantly. Keep one rolling "Church"
+        // snapshot and replace it as the hub saves, plus periodic checkpoints.
+        foreach (SaveEntry entry in SaveCatalog.GetAutoByTag(slot, ChurchEntryTag))
         {
-            if (candidate.Slot != slot)
-            {
-                continue;
-            }
-            if (latest == null)
-            {
-                latest = candidate;
-            }
-            if (string.Equals(candidate.Tag, ChurchEntryTag, StringComparison.Ordinal))
-            {
-                entries.Add(candidate);
-            }
-            else if (string.Equals(candidate.Tag, ChurchRollingTag, StringComparison.Ordinal))
-            {
-                rollings.Add(candidate);
-            }
-            else if (string.Equals(candidate.Tag, ChurchCheckpointTag, StringComparison.Ordinal))
-            {
-                checkpoints.Add(candidate);
-            }
+            SaveCatalog.MoveToTrash(entry, out _);
         }
 
+        List<SaveEntry> rollings = SaveCatalog.GetAutoByTag(slot, ChurchRollingTag);
+        List<SaveEntry> checkpoints = SaveCatalog.GetAutoByTag(slot, ChurchCheckpointTag);
         float checkpointInterval = CheckpointIntervalSeconds();
 
         bool newVisit = churchNewVisit.TryGetValue(slot, out bool flagged) && flagged;
-        if (!newVisit && latest != null && !IsChurchTag(latest.Tag))
-        {
-            newVisit = true;
-        }
-        if (!newVisit && entries.Count == 0 && rollings.Count == 0 && checkpoints.Count == 0)
-        {
-            newVisit = true;
-        }
-
+        churchNewVisit[slot] = false;
+        churchActive[slot] = true;
         if (newVisit)
         {
-            SaveEntry entry = SaveCatalog.CreateAuto(path, slot, data, out string entryError,
-                "Church entry", ChurchEntryTag);
-            if (entry == null)
-            {
-                Plugin.Log.LogWarning("Church entry autosave failed for slot " + slot + ": " + entryError);
-                return false;
-            }
-
-            // Drop the previous visit's snapshots after the new entry is safe.
-            SaveCatalog.DeleteTaggedAutos(slot, ChurchEntryTag, entry.FilePath);
-            SaveCatalog.DeleteTaggedAutos(slot, ChurchRollingTag, null);
-            SaveCatalog.DeleteTaggedAutos(slot, ChurchCheckpointTag, null);
-            churchNewVisit[slot] = false;
-            churchActive[slot] = true;
             if (checkpointInterval > 0f)
             {
                 churchNextCheckpoint[slot] = Time.unscaledTime + checkpointInterval;
@@ -364,35 +325,34 @@ internal sealed class AutoBackupService
             {
                 churchNextCheckpoint.Remove(slot);
             }
-            OnSnapshotCreated(slot, entry);
-            return true;
         }
 
-        churchNewVisit[slot] = false;
-        churchActive[slot] = true;
-
-        if (entries.Count == 0)
+        SaveEntry rolling = rollings.Count > 0 ? rollings[0] : null;
+        if (rolling == null)
         {
-            SaveEntry entry = SaveCatalog.CreateAuto(path, slot, data, out string entryError,
-                "Church entry", ChurchEntryTag);
-            if (entry == null)
+            rolling = SaveCatalog.CreateAuto(path, slot, data, out string firstError,
+                "Church", ChurchRollingTag);
+            if (rolling == null)
             {
-                Plugin.Log.LogWarning("Church entry autosave failed for slot " + slot + ": " + entryError);
+                Plugin.Log.LogWarning("Church autosave failed for slot " + slot + ": " + firstError);
                 return false;
             }
-            SaveCatalog.DeleteTaggedAutos(slot, ChurchEntryTag, entry.FilePath);
-            OnSnapshotCreated(slot, entry);
+            OnSnapshotCreated(slot, rolling);
             return true;
         }
 
-        // Keep only the newest entry if an older duplicate is around.
-        SaveCatalog.DeleteTaggedAutos(slot, ChurchEntryTag, entries[0].FilePath);
+        // Keep only the newest rolling snapshot.
+        SaveCatalog.DeleteTaggedAutos(slot, ChurchRollingTag, rolling.FilePath);
 
-        SaveMeta latestMeta = latest != null ? SaveCatalog.LoadMeta(latest.FilePath) : null;
+        SaveEntry latest =
+            checkpoints.Count > 0 && checkpoints[0].Created > rolling.Created
+                ? checkpoints[0]
+                : rolling;
+        SaveMeta latestMeta = SaveCatalog.LoadMeta(latest.FilePath);
         bool sameContent = !string.IsNullOrEmpty(hash) && latestMeta != null &&
                            string.Equals(latestMeta.hash, hash, StringComparison.OrdinalIgnoreCase);
 
-        if (checkpointInterval > 0f && ChurchCheckpointDue(slot, entries, checkpoints))
+        if (checkpointInterval > 0f && ChurchCheckpointDue(slot, checkpoints))
         {
             churchNextCheckpoint[slot] = Time.unscaledTime + checkpointInterval;
             if (sameContent)
@@ -416,16 +376,16 @@ internal sealed class AutoBackupService
             return false;
         }
 
-        SaveEntry rolling = SaveCatalog.CreateAuto(path, slot, data, out string rollingError,
+        SaveEntry replacement = SaveCatalog.CreateAuto(path, slot, data, out string rollingError,
             "Church", ChurchRollingTag);
-        if (rolling == null)
+        if (replacement == null)
         {
             Plugin.Log.LogWarning("Church autosave failed for slot " + slot + ": " + rollingError);
             return false;
         }
 
-        SaveCatalog.DeleteTaggedAutos(slot, ChurchRollingTag, rolling.FilePath);
-        OnSnapshotCreated(slot, rolling);
+        SaveCatalog.DeleteTaggedAutos(slot, ChurchRollingTag, replacement.FilePath);
+        OnSnapshotCreated(slot, replacement);
         return true;
     }
 
@@ -435,7 +395,7 @@ internal sealed class AutoBackupService
         return minutes > 0 ? minutes * 60f : 0f;
     }
 
-    private bool ChurchCheckpointDue(int slot, List<SaveEntry> entries, List<SaveEntry> checkpoints)
+    private bool ChurchCheckpointDue(int slot, List<SaveEntry> checkpoints)
     {
         float interval = CheckpointIntervalSeconds();
         if (interval <= 0f)
@@ -446,11 +406,7 @@ internal sealed class AutoBackupService
         float now = Time.unscaledTime;
         if (!churchNextCheckpoint.TryGetValue(slot, out float next))
         {
-            DateTime baseTime = entries.Count > 0 ? entries[0].Created : DateTime.Now;
-            if (checkpoints.Count > 0 && checkpoints[0].Created > baseTime)
-            {
-                baseTime = checkpoints[0].Created;
-            }
+            DateTime baseTime = checkpoints.Count > 0 ? checkpoints[0].Created : DateTime.Now;
             double elapsed = Math.Max(0.0, (DateTime.Now - baseTime).TotalSeconds);
             next = elapsed < interval
                 ? now + (float)(interval - elapsed)
@@ -458,13 +414,6 @@ internal sealed class AutoBackupService
             churchNextCheckpoint[slot] = next;
         }
         return now >= next;
-    }
-
-    private static bool IsChurchTag(string tag)
-    {
-        return string.Equals(tag, ChurchEntryTag, StringComparison.Ordinal) ||
-               string.Equals(tag, ChurchRollingTag, StringComparison.Ordinal) ||
-               string.Equals(tag, ChurchCheckpointTag, StringComparison.Ordinal);
     }
 
     private static void OnSnapshotCreated(int slot, SaveEntry entry)
