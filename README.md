@@ -25,6 +25,10 @@ backups and safe loading.
   menu; the same window can also be opened with `F8`.
 - **Safe quit to menu** - leaving through the pause menu saves the current
   inventory and keeps the run instead of applying death consequences.
+- **Slot deletion** - deleting a playthrough slot through the game's own save
+  selector also moves that slot's manual saves and automatic backups to the
+  mod's Trash folder. Orphaned mod data for already-deleted slots is cleaned
+  on startup.
 - No save-format changes: manual snapshots are ordinary `.sss` files.
 
 ## Requirements

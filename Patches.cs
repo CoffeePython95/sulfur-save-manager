@@ -39,6 +39,19 @@ internal static class MainMenuButtonPatch
     }
 }
 
+[HarmonyPatch(typeof(SulfurSaveState), nameof(SulfurSaveState.DeleteSlotData))]
+internal static class DeleteSlotCleansModDataPatch
+{
+    private static void Postfix(int slot)
+    {
+        SaveCatalog.RemoveSlotData(slot);
+        if (SaveManagerController.Instance != null)
+        {
+            SaveManagerController.Instance.OnSlotDeleted(slot);
+        }
+    }
+}
+
 [HarmonyPatch(typeof(MenuManager), nameof(MenuManager.LaunchGameForSlot))]
 internal static class LaunchGameSuppressesAutosPatch
 {

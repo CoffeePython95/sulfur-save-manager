@@ -211,6 +211,28 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
     }
 
+    internal void OnSlotDeleted(int slot)
+    {
+        if (auto != null)
+        {
+            auto.ForgetSlot(slot);
+        }
+
+        if (pending != null && pending.TargetSlot == slot)
+        {
+            string staged = pending.SourcePath;
+            pending = null;
+            HideLoadingOverlay();
+            SaveCatalog.DeleteStaged(staged);
+        }
+
+        if (ui != null)
+        {
+            ui.Refresh();
+        }
+        Plugin.Log.LogInfo("Removed save manager data for deleted slot " + slot + ".");
+    }
+
     internal void OpenFromPause()
     {
         Open(focusCurrentSlot: true);

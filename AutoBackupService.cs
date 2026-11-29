@@ -37,6 +37,7 @@ internal sealed class AutoBackupService
 
         // Only the playthrough slot that was last active needs a startup
         // safety snapshot. Other slots get one on their next game write.
+        SaveCatalog.CleanupDeletedSlots();
         int slot = SaveCatalog.CurrentSlotOrLast();
         SaveCatalog.MigrateLegacyNames(slot);
         SaveCatalog.TrimAutoBackups();
@@ -87,6 +88,20 @@ internal sealed class AutoBackupService
             pending.Remove(slot);
             BackupNow(slot);
         }
+    }
+
+    internal void ForgetSlot(int slot)
+    {
+        pending.Remove(slot);
+        pendingChurch.Remove(slot);
+        pendingForced.Remove(slot);
+        churchActive.Remove(slot);
+        churchNewVisit.Remove(slot);
+        churchNextCheckpoint.Remove(slot);
+        lastLocation.Remove(slot);
+        forcedLocation.Remove(slot);
+        forcedLocationAt.Remove(slot);
+        suppressAutos.Remove(slot);
     }
 
     internal void SuppressForLoad(int slot, float seconds = 60f)

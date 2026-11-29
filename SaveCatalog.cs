@@ -1182,6 +1182,85 @@ internal static class SaveCatalog
         }
     }
 
+    internal static void CleanupDeletedSlots()
+    {
+        for (int slot = 1; slot <= SulfurSaveState.MAX_SLOTS; slot++)
+        {
+            if (!File.Exists(SulfurSaveState.GetSlotFilePath(slot)))
+            {
+                RemoveSlotData(slot);
+            }
+        }
+    }
+
+    internal static void RemoveSlotData(int slot)
+    {
+        if (slot <= 0)
+        {
+            return;
+        }
+
+        var entries = new List<SaveEntry>();
+        foreach (SaveEntry entry in GetManual())
+        {
+            if (entry.Slot == slot)
+            {
+                entries.Add(entry);
+            }
+        }
+        foreach (SaveEntry entry in GetAuto())
+        {
+            if (entry.Slot == slot)
+            {
+                entries.Add(entry);
+            }
+        }
+
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        string folder = Path.Combine(TrashDir, "deleted_slot" + slot + "_" +
+                                               DateTime.Now.ToString("yyyyMMdd-HHmmss-fff",
+                                                   CultureInfo.InvariantCulture));
+        try
+        {
+            EnsureFolders();
+            Directory.CreateDirectory(folder);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning("Could not create trash folder for deleted slot " + slot + ": " + ex.Message);
+            return;
+        }
+
+        int moved = 0;
+        foreach (SaveEntry entry in entries)
+        {
+            try
+            {
+                if (File.Exists(entry.FilePath))
+                {
+                    File.Move(entry.FilePath, Path.Combine(folder, Path.GetFileName(entry.FilePath)));
+                    moved++;
+                }
+                if (File.Exists(entry.MetaPath))
+                {
+                    File.Move(entry.MetaPath, Path.Combine(folder, Path.GetFileName(entry.MetaPath)));
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("Could not move save manager data for deleted slot " +
+                                      slot + ": " + ex.Message);
+            }
+        }
+
+        Plugin.Log.LogInfo("Moved " + moved + " save manager file(s) for deleted slot " +
+                           slot + " to Trash.");
+    }
+
     internal static bool MoveToTrash(SaveEntry entry, out string error)
     {
         error = null;
