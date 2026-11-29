@@ -39,24 +39,6 @@ internal sealed class AutoBackupService
         // safety snapshot. Other slots get one on their next game write.
         int slot = SaveCatalog.CurrentSlotOrLast();
         SaveCatalog.MigrateLegacyNames(slot);
-
-        string path = SulfurSaveState.GetSlotFilePath(slot);
-        if (File.Exists(path))
-        {
-            if (!SaveCatalog.HasAutoForSlot(slot))
-            {
-                BackupNow(slot);
-            }
-            else
-            {
-                string hash = SaveCatalog.ComputeHash(path);
-                if (!string.IsNullOrEmpty(hash) && SaveCatalog.LatestAutoHash(slot) != hash)
-                {
-                    BackupNow(slot);
-                }
-            }
-        }
-
         SaveCatalog.TrimAutoBackups();
     }
 
@@ -161,22 +143,23 @@ internal sealed class AutoBackupService
         pendingChurch[slot] = church;
 
         string location = SaveCatalog.CurrentLocationName();
-        bool locationChanged = false;
+        bool leavingChurch = false;
         if (!string.IsNullOrEmpty(location))
         {
             if (lastLocation.TryGetValue(slot, out string previous) &&
                 !string.Equals(previous, location, StringComparison.Ordinal))
             {
-                locationChanged = true;
-                if (!suppressed)
+                leavingChurch = string.Equals(previous, "Church", StringComparison.Ordinal) &&
+                                !string.Equals(location, "Church", StringComparison.Ordinal);
+                if (leavingChurch && !suppressed)
                 {
-                    Plugin.Log.LogInfo("Location changed for slot " + slot + ": " +
-                                       previous + " -> " + location + "; forcing a snapshot.");
+                    Plugin.Log.LogInfo("Leaving Church for " + location +
+                                       " on slot " + slot + "; forcing a snapshot.");
                 }
             }
             lastLocation[slot] = location;
         }
-        if (locationChanged && !suppressed)
+        if (leavingChurch && !suppressed)
         {
             forcedLocation[slot] = location;
             forcedLocationAt[slot] = Time.realtimeSinceStartup;
@@ -196,7 +179,7 @@ internal sealed class AutoBackupService
         }
 
         bool wasForced = pendingForced.TryGetValue(slot, out bool existingForce) && existingForce;
-        bool mustForce = locationChanged || forcedLocation.ContainsKey(slot) || wasForced;
+        bool mustForce = forcedLocation.ContainsKey(slot) || wasForced;
         pendingForced[slot] = mustForce;
 
         float now = Time.unscaledTime;

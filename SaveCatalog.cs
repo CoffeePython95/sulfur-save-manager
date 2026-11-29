@@ -921,18 +921,6 @@ internal static class SaveCatalog
         return stem;
     }
 
-    internal static bool HasAutoForSlot(int slot)
-    {
-        try
-        {
-            return Directory.GetFiles(AutoDir, "auto_slot" + slot + "_*.sss").Length > 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     internal static DateTime? LatestAutoRecordTimeUtc(int slot)
     {
         try

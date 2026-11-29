@@ -203,6 +203,14 @@ internal sealed class SaveManagerController : MonoBehaviour
         Open(focusCurrentSlot: false);
     }
 
+    internal void SuppressLoad(int slot)
+    {
+        if (auto != null)
+        {
+            auto.SuppressForLoad(slot, 120f);
+        }
+    }
+
     internal void OpenFromPause()
     {
         Open(focusCurrentSlot: true);
@@ -521,7 +529,8 @@ internal sealed class SaveManagerController : MonoBehaviour
             return false;
         }
 
-        PrepareForLeavingGame();
+        auto.SuppressForLoad(SaveCatalog.CurrentSlotOrLast(), 120f);
+        PrepareForLeavingGame(backup: false);
         if (CanvasManager.Instance != null)
         {
             CanvasManager.Instance.HidePauseMenu();

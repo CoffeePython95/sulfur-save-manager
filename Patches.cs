@@ -39,6 +39,18 @@ internal static class MainMenuButtonPatch
     }
 }
 
+[HarmonyPatch(typeof(MenuManager), nameof(MenuManager.LaunchGameForSlot))]
+internal static class LaunchGameSuppressesAutosPatch
+{
+    private static void Prefix(int slotIndex, bool newSave)
+    {
+        if (!newSave && SaveManagerController.Instance != null)
+        {
+            SaveManagerController.Instance.SuppressLoad(slotIndex);
+        }
+    }
+}
+
 [HarmonyPatch(typeof(InputReader), "CancelMenu")]
 internal static class EscapeClosePatch
 {
