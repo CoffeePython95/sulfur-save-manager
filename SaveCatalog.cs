@@ -1,4 +1,5 @@
 using PerfectRandom.Sulfur.Core;
+using PerfectRandom.Sulfur.Core.Utilities;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -76,6 +77,8 @@ internal static class SaveCatalog
     private const int IoRetryCount = 4;
     private const int IoRetryDelayMs = 120;
 
+    private static readonly HashSet<string> LocationNames = BuildLocationNames();
+
     internal static string RootDir => Path.Combine(Application.persistentDataPath, "SaveManager");
     internal static string ManualDir => Path.Combine(RootDir, "Manual");
     internal static string AutoDir => Path.Combine(RootDir, "Auto");
@@ -127,6 +130,148 @@ internal static class SaveCatalog
     private static bool IsInGameScene()
     {
         return SceneManager.GetActiveScene().name == "GameScene";
+    }
+
+    internal static string CurrentGameLocationName()
+    {
+        if (SulfurSaveState.active != null)
+        {
+            return GameLocationName(SulfurSaveState.active);
+        }
+
+        int slot = CurrentSlotOrLast();
+        string path = SulfurSaveState.GetSlotFilePath(slot);
+        if (TryReadSave(path, out SulfurSaveState data, out _))
+        {
+            return GameLocationName(data);
+        }
+        return null;
+    }
+
+    private static HashSet<string> BuildLocationNames()
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (WorldEnvironmentIds environment in Enum.GetValues(typeof(WorldEnvironmentIds)))
+        {
+            string name = LocationName(environment);
+            if (!string.IsNullOrEmpty(name))
+            {
+                names.Add(name);
+            }
+        }
+        return names;
+    }
+
+    internal static void MigrateLegacyNames(int slot)
+    {
+        MigrateLegacyNames(GetManual(), slot);
+        MigrateLegacyNames(GetAuto(), slot);
+    }
+
+    private static void MigrateLegacyNames(List<SaveEntry> entries, int slot)
+    {
+        foreach (SaveEntry entry in entries)
+        {
+            if (entry.Slot != slot || !LooksLikeLocationName(entry.Name))
+            {
+                continue;
+            }
+            if (!TryReadSave(entry.FilePath, out SulfurSaveState data, out _))
+            {
+                continue;
+            }
+
+            string expected = GameLocationName(data);
+            if (!string.IsNullOrEmpty(expected) &&
+                !string.Equals(expected, entry.Name, StringComparison.Ordinal))
+            {
+                RenameEntry(entry, expected, out _);
+            }
+        }
+    }
+
+    private static bool LooksLikeLocationName(string name)
+    {
+        if (string.IsNullOrEmpty(name))
+        {
+            return false;
+        }
+        if (LocationNames.Contains(name))
+        {
+            return true;
+        }
+
+        foreach (string location in LocationNames)
+        {
+            if (name.Length <= location.Length + 1 ||
+                !name.StartsWith(location + " ", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string suffix = name.Substring(location.Length + 1);
+            bool roman = true;
+            foreach (char c in suffix)
+            {
+                if (c != 'I' && c != 'V' && c != 'X' && c != 'L' &&
+                    c != 'C' && c != 'D' && c != 'M')
+                {
+                    roman = false;
+                    break;
+                }
+            }
+            if (roman)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal static string GameLocationName(SulfurSaveState data)
+    {
+        if (data == null)
+        {
+            return null;
+        }
+
+        // Match the name the game's own save-slot card shows: resume
+        // environment plus its roman-numeral level where applicable.
+        WorldEnvironmentIds environment = data.RESUME_ENVIRONMENT;
+        if (environment == WorldEnvironmentIds.None)
+        {
+            environment = WorldEnvironmentIds.ChurchHub;
+        }
+
+        string name = LocationName(environment);
+        if (string.IsNullOrEmpty(name))
+        {
+            name = environment.ToString();
+        }
+
+        string stage = "";
+        if (environment == WorldEnvironmentIds.EndlessMode)
+        {
+            if (data.ENDLESS_RESUME != null && data.ENDLESS_RESUME.currentStage > 0)
+            {
+                stage = data.ENDLESS_RESUME.currentStage.ToRoman();
+            }
+        }
+        else if (data.RESUME_LEVEL_INDEX >= 0 && data.RESUME_LEVEL_INDEX < 3999)
+        {
+            stage = (data.RESUME_LEVEL_INDEX + 1).ToRoman();
+        }
+
+        if (environment == WorldEnvironmentIds.Onboarding ||
+            environment == WorldEnvironmentIds.ChurchHub ||
+            environment == WorldEnvironmentIds.Act_03_EndChurch ||
+            environment == WorldEnvironmentIds.Act_01_Hedgemaze ||
+            environment == WorldEnvironmentIds.Act_01_HedgemazeFromChurch)
+        {
+            stage = "";
+        }
+
+        return name + (string.IsNullOrEmpty(stage) ? "" : " " + stage);
     }
 
     internal static string LocationName(WorldEnvironmentIds environment)
@@ -419,10 +564,10 @@ internal static class SaveCatalog
             return null;
         }
 
-        string location = CurrentLocationName();
+        string location = GameLocationName(data);
         if (string.IsNullOrEmpty(location))
         {
-            location = LocationName(data.RESUME_ENVIRONMENT);
+            location = CurrentLocationName();
         }
 
         string name = requestedName == null ? null : requestedName.Trim();
@@ -462,11 +607,7 @@ internal static class SaveCatalog
         {
             if (string.IsNullOrEmpty(name))
             {
-                name = CurrentLocationName();
-                if (string.IsNullOrEmpty(name))
-                {
-                    name = LocationName(data.RESUME_ENVIRONMENT);
-                }
+                name = GameLocationName(data);
             }
             if (string.IsNullOrEmpty(name))
             {
@@ -937,9 +1078,9 @@ internal static class SaveCatalog
         {
             if (File.Exists(target) && !PathsEqual(target, entry.FilePath))
             {
-                // Keep the file that is being replaced unless the catalog
-                // already holds this exact content.
-                if (TryReadSave(target, out SulfurSaveState oldData, out _))
+                // Keep the replaced file outside the auto list. Loading must
+                // not add a new save row.
+                if (TryReadSave(target, out _, out _))
                 {
                     string targetHash = ComputeHash(target);
                     string sourceHash = ComputeHash(entry.FilePath);
@@ -948,19 +1089,12 @@ internal static class SaveCatalog
                          string.Equals(targetHash, LatestAutoHash(targetSlot), StringComparison.OrdinalIgnoreCase));
                     if (alreadyStored)
                     {
-                        Plugin.Log.LogDebug("Skipping duplicate backup of slot " + targetSlot +
+                        Plugin.Log.LogDebug("Skipping duplicate archive of slot " + targetSlot +
                                             " before loading " + entry.Name + ".");
                     }
                     else
                     {
-                        string backupName = LocationName(oldData.RESUME_ENVIRONMENT);
-                        if (string.IsNullOrEmpty(backupName))
-                        {
-                            backupName = "Auto Backup";
-                        }
-                        CreateAuto(target, targetSlot, oldData, out _, backupName);
-                        Plugin.Log.LogDebug("Backed up slot " + targetSlot +
-                                            " before loading " + entry.Name + ".");
+                        ArchiveReplacedSlot(target, targetSlot);
                     }
                 }
             }
@@ -974,6 +1108,23 @@ internal static class SaveCatalog
             error = ex.Message;
             Plugin.Log.LogWarning("Could not load save into slot " + targetSlot + ": " + ex);
             return false;
+        }
+    }
+
+    private static void ArchiveReplacedSlot(string source, int slot)
+    {
+        try
+        {
+            EnsureFolders();
+            string name = "replaced_slot" + slot + "_" +
+                          DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) +
+                          ".sss";
+            CopyFile(source, Path.Combine(TrashDir, name));
+            Plugin.Log.LogInfo("Archived the replaced contents of slot " + slot + " in Trash.");
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning("Could not archive slot " + slot + " before loading: " + ex.Message);
         }
     }
 

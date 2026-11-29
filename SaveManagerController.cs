@@ -278,6 +278,10 @@ internal sealed class SaveManagerController : MonoBehaviour
             return;
         }
 
+        // The act of loading must not add autos, including writes made while
+        // leaving the current run.
+        auto.SuppressForLoad(SaveCatalog.CurrentSlotOrLast(), 300f);
+
         // Copy the selected snapshot out of the auto/manual folders before
         // doing anything else. Leaving the run writes a fresh save, which can
         // trim the oldest auto backup if it is the one being loaded.
@@ -301,8 +305,9 @@ internal sealed class SaveManagerController : MonoBehaviour
             int targetSlot = entry.Kind == SaveKind.GameSlot
                 ? entry.Slot
                 : SaveCatalog.CurrentSlotOrLast();
+            auto.SuppressForLoad(targetSlot, 300f);
             ShowLoadingOverlay("LOADING SAVE...");
-            PrepareForLeavingGame();
+            PrepareForLeavingGame(backup: false);
             pending = new PendingLoad
             {
                 TargetSlot = targetSlot,
@@ -320,6 +325,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
 
         int slot = entry.Slot;
+        auto.SuppressForLoad(slot, 300f);
         if (staged != null)
         {
             var stagedEntry = new SaveEntry
@@ -341,7 +347,6 @@ internal sealed class SaveManagerController : MonoBehaviour
                 }
                 return;
             }
-            auto.ResetChurchVisit(slot);
         }
 
         if (!TryLaunchSlot(slot))
@@ -418,7 +423,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
 
         CloseWindowOnly();
-        auto.ResetChurchVisit(slot);
+        auto.SuppressForLoad(slot);
         menu.LaunchGameForSlot(slot, newSave: false, difficulty: null, cheatsEnabled: null);
         return true;
     }
@@ -504,7 +509,7 @@ internal sealed class SaveManagerController : MonoBehaviour
             }
         }
 
-        auto.ResetChurchVisit(load.TargetSlot);
+        auto.SuppressForLoad(load.TargetSlot);
         Plugin.Log.LogInfo("Starting queued load of slot " + load.TargetSlot + ".");
         menu.LaunchGameForSlot(load.TargetSlot, newSave: false, difficulty: null, cheatsEnabled: null);
     }
@@ -525,7 +530,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         return true;
     }
 
-    private void PrepareForLeavingGame()
+    private void PrepareForLeavingGame(bool backup = true)
     {
         if (GameManager.Instance == null)
         {
@@ -558,8 +563,11 @@ internal sealed class SaveManagerController : MonoBehaviour
             }
         }
 
-        int slot = SaveCatalog.CurrentSlotOrLast();
-        auto.BackupNow(slot);
+        if (backup)
+        {
+            int slot = SaveCatalog.CurrentSlotOrLast();
+            auto.BackupNow(slot);
+        }
     }
 
     internal void OnSaveWritten(int slot)

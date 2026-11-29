@@ -22,6 +22,7 @@ internal sealed class AutoBackupService
     private readonly Dictionary<int, string> forcedLocation = new Dictionary<int, string>();
     private readonly Dictionary<int, float> forcedLocationAt = new Dictionary<int, float>();
     private readonly Dictionary<int, bool> pendingForced = new Dictionary<int, bool>();
+    private readonly Dictionary<int, float> suppressAutos = new Dictionary<int, float>();
     private bool initialized;
 
     internal void Initialize()
@@ -37,6 +38,8 @@ internal sealed class AutoBackupService
         // Only the playthrough slot that was last active needs a startup
         // safety snapshot. Other slots get one on their next game write.
         int slot = SaveCatalog.CurrentSlotOrLast();
+        SaveCatalog.MigrateLegacyNames(slot);
+
         string path = SulfurSaveState.GetSlotFilePath(slot);
         if (File.Exists(path))
         {
@@ -104,7 +107,7 @@ internal sealed class AutoBackupService
         }
     }
 
-    internal void ResetChurchVisit(int slot)
+    internal void SuppressForLoad(int slot, float seconds = 60f)
     {
         if (slot <= 0)
         {
@@ -115,11 +118,21 @@ internal sealed class AutoBackupService
         pendingChurch.Remove(slot);
         pendingForced.Remove(slot);
         churchActive[slot] = false;
-        churchNewVisit[slot] = true;
+        churchNewVisit[slot] = false;
         churchNextCheckpoint.Remove(slot);
         lastLocation.Remove(slot);
         forcedLocation.Remove(slot);
         forcedLocationAt.Remove(slot);
+        // A load passes through menu/onboarding scenes and writes the save
+        // several times. The loaded save is already in the catalog, so none
+        // of those writes should create a new auto.
+        suppressAutos[slot] = Time.realtimeSinceStartup + Math.Max(1f, seconds);
+    }
+
+    private bool AutosSuppressed(int slot)
+    {
+        return suppressAutos.TryGetValue(slot, out float until) &&
+               Time.realtimeSinceStartup < until;
     }
 
     internal void RequestBackup(int slot)
@@ -132,9 +145,10 @@ internal sealed class AutoBackupService
         // The game has just written the file. Wait for the burst of writes
         // around a transition to finish, then take one snapshot. The earliest
         // valid time wins so a continuous stream of writes cannot starve it.
+        bool suppressed = AutosSuppressed(slot);
         bool church = SaveCatalog.IsCurrentLocationChurch();
         bool known = churchActive.TryGetValue(slot, out bool wasChurch);
-        if (church && known && !wasChurch)
+        if (church && known && !wasChurch && !suppressed)
         {
             churchNewVisit[slot] = true;
         }
@@ -154,12 +168,15 @@ internal sealed class AutoBackupService
                 !string.Equals(previous, location, StringComparison.Ordinal))
             {
                 locationChanged = true;
-                Plugin.Log.LogInfo("Location changed for slot " + slot + ": " +
-                                   previous + " -> " + location + "; forcing a snapshot.");
+                if (!suppressed)
+                {
+                    Plugin.Log.LogInfo("Location changed for slot " + slot + ": " +
+                                       previous + " -> " + location + "; forcing a snapshot.");
+                }
             }
             lastLocation[slot] = location;
         }
-        if (locationChanged)
+        if (locationChanged && !suppressed)
         {
             forcedLocation[slot] = location;
             forcedLocationAt[slot] = Time.realtimeSinceStartup;
@@ -170,6 +187,14 @@ internal sealed class AutoBackupService
             forcedLocation.Remove(slot);
             forcedLocationAt.Remove(slot);
         }
+        if (suppressed)
+        {
+            pending.Remove(slot);
+            pendingChurch.Remove(slot);
+            pendingForced.Remove(slot);
+            return;
+        }
+
         bool wasForced = pendingForced.TryGetValue(slot, out bool existingForce) && existingForce;
         bool mustForce = locationChanged || forcedLocation.ContainsKey(slot) || wasForced;
         pendingForced[slot] = mustForce;
@@ -227,6 +252,11 @@ internal sealed class AutoBackupService
 
     private bool TryBackup(int slot, string path)
     {
+        if (AutosSuppressed(slot))
+        {
+            return false;
+        }
+
         if (!SaveCatalog.TryReadSave(path, out SulfurSaveState data, out string reason))
         {
             Plugin.Log.LogWarning("Autosave skipped slot " + slot + ": " + reason);

@@ -6,6 +6,8 @@ backups and safe loading.
 ## Features
 
 - **Manual saves** - snapshot the current run at any time, with your own name.
+  Default names match the game's own save cards, including the roman-numeral
+  stage (for example `Caves III`).
 - **Automatic backups** - when the game writes the active save, a copy is
   stored in the mod's backup folder. Snapshots of the same slot are limited to
   one every 5 minutes by default, because the game saves frequently during
@@ -13,8 +15,10 @@ backups and safe loading.
   **Church** snapshot are kept per visit; later Church saves replace the
   rolling one, and a separate **Church checkpoint** is added every 5 minutes.
   Moving to a different area takes an immediate transition snapshot, then the
-  normal interval resumes. All of these timers and limits are tracked per save
-  slot. Old backups are trimmed to 25 in total; permanent saves are unlimited.
+  normal interval resumes. Loading a save does not create a new automatic
+  backup; it suppresses snapshots for 60 seconds so the load transition cannot
+  fill the list. All of these timers and limits are tracked per save slot. Old
+  backups are trimmed to 25 in total; permanent saves are unlimited.
 - **Load from the menu** - a new **Load Game** entry on the main menu opens the
   save manager without starting a new run.
 - **Load from the pause menu** - a **Save Manager** button is added to the pause
@@ -59,8 +63,8 @@ From this repository you can build and install with:
 - Loading a save from inside a run uses a full-screen loading cover, so the
   main menu is not shown during the transition.
 - **Create Save** makes a permanent save from the current run. Permanent
-  saves are unlimited. New manual and automatic saves are named after the
-  current location when the game exposes one (for example Church or Caves).
+  saves are unlimited. New manual and automatic saves use the same area and
+  stage name the game shows on its save cards (for example `Caves III`).
 - Hover a save name to make it an editable white field, then click and type
   directly. The new name is stored when you click away or press Enter, and
   `Esc` cancels the edit; there is no separate rename/confirm button. Game-slot
