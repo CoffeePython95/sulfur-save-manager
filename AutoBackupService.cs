@@ -27,20 +27,19 @@ internal sealed class AutoBackupService
 
     internal void Initialize()
     {
-        if (initialized || !Plugin.AutoBackupEnabled.Value)
+        if (initialized)
         {
-            initialized = true;
             return;
         }
 
         initialized = true;
-
-        // Only the playthrough slot that was last active needs a startup
-        // safety snapshot. Other slots get one on their next game write.
         SaveCatalog.CleanupDeletedSlots();
         int slot = SaveCatalog.CurrentSlotOrLast();
         SaveCatalog.MigrateLegacyNames(slot);
-        SaveCatalog.TrimAutoBackups();
+        if (Plugin.AutoBackupEnabled.Value)
+        {
+            SaveCatalog.TrimAutoBackups();
+        }
     }
 
     internal void Update()
