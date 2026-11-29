@@ -255,7 +255,7 @@ internal sealed class SaveManagerUI
     {
         get
         {
-            string location = SaveCatalog.CurrentGameLocationName();
+            string location = SaveCatalog.CurrentManualLocationName();
             return string.IsNullOrEmpty(location)
                 ? "Manual " + DateTime.Now.ToString("yyyy-MM-dd HH:mm")
                 : location;

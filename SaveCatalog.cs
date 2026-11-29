@@ -148,6 +148,21 @@ internal static class SaveCatalog
         return null;
     }
 
+    internal static string CurrentManualLocationName()
+    {
+        if (IsInGameScene() && GameManager.Instance != null &&
+            GameManager.Instance.currentEnvironment != null)
+        {
+            WorldEnvironmentIds environment = GameManager.Instance.currentEnvironment.id;
+            int level = GameManager.Instance.currentLevelIndex;
+            if (CanUseLiveResume(environment) && level >= 0)
+            {
+                return GameLocationName(environment, level, 0);
+            }
+        }
+        return CurrentGameLocationName();
+    }
+
     private static HashSet<string> BuildLocationNames()
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -235,9 +250,15 @@ internal static class SaveCatalog
             return null;
         }
 
+        int endlessStage = data.ENDLESS_RESUME != null ? data.ENDLESS_RESUME.currentStage : 0;
+        return GameLocationName(data.RESUME_ENVIRONMENT, data.RESUME_LEVEL_INDEX, endlessStage);
+    }
+
+    private static string GameLocationName(WorldEnvironmentIds environment, int levelIndex,
+        int endlessStage)
+    {
         // Match the name the game's own save-slot card shows: resume
         // environment plus its roman-numeral level where applicable.
-        WorldEnvironmentIds environment = data.RESUME_ENVIRONMENT;
         if (environment == WorldEnvironmentIds.None)
         {
             environment = WorldEnvironmentIds.ChurchHub;
@@ -252,14 +273,14 @@ internal static class SaveCatalog
         string stage = "";
         if (environment == WorldEnvironmentIds.EndlessMode)
         {
-            if (data.ENDLESS_RESUME != null && data.ENDLESS_RESUME.currentStage > 0)
+            if (endlessStage > 0)
             {
-                stage = data.ENDLESS_RESUME.currentStage.ToRoman();
+                stage = endlessStage.ToRoman();
             }
         }
-        else if (data.RESUME_LEVEL_INDEX >= 0 && data.RESUME_LEVEL_INDEX < 3999)
+        else if (levelIndex >= 0 && levelIndex < 3999)
         {
-            stage = (data.RESUME_LEVEL_INDEX + 1).ToRoman();
+            stage = (levelIndex + 1).ToRoman();
         }
 
         if (environment == WorldEnvironmentIds.Onboarding ||
@@ -272,6 +293,15 @@ internal static class SaveCatalog
         }
 
         return name + (string.IsNullOrEmpty(stage) ? "" : " " + stage);
+    }
+
+    private static bool CanUseLiveResume(WorldEnvironmentIds environment)
+    {
+        return environment != WorldEnvironmentIds.None &&
+               !IsChurchEnvironment(environment) &&
+               environment != WorldEnvironmentIds.EndlessMode &&
+               environment != WorldEnvironmentIds.ChallengeEnvironments &&
+               environment != WorldEnvironmentIds.DebugChapter;
     }
 
     internal static string LocationName(WorldEnvironmentIds environment)
@@ -564,6 +594,8 @@ internal static class SaveCatalog
             return null;
         }
 
+        string previousGameName = GameLocationName(data);
+        bool rewriteResume = TryUseCurrentResume(data);
         string location = GameLocationName(data);
         if (string.IsNullOrEmpty(location))
         {
@@ -571,7 +603,11 @@ internal static class SaveCatalog
         }
 
         string name = requestedName == null ? null : requestedName.Trim();
-        if (string.IsNullOrEmpty(name) || NeedsLocationName(SaveKind.Manual, name))
+        bool defaultName = string.IsNullOrEmpty(name) ||
+                           NeedsLocationName(SaveKind.Manual, name) ||
+                           (rewriteResume && !string.IsNullOrEmpty(previousGameName) &&
+                            string.Equals(name, previousGameName, StringComparison.OrdinalIgnoreCase));
+        if (defaultName)
         {
             name = !string.IsNullOrEmpty(location)
                 ? location
@@ -584,7 +620,8 @@ internal static class SaveCatalog
 
         try
         {
-            SaveEntry entry = CopySnapshot(source, slot, SaveKind.Manual, name, data, out error);
+            SaveEntry entry = CopySnapshot(source, slot, SaveKind.Manual, name, data, out error,
+                rewriteData: rewriteResume);
             if (entry != null)
             {
                 Plugin.Log.LogInfo("Manual save created: " + entry.FilePath);
@@ -799,9 +836,34 @@ internal static class SaveCatalog
         }
     }
 
+    private static bool TryUseCurrentResume(SulfurSaveState data)
+    {
+        if (data == null || !IsInGameScene() ||
+            GameManager.Instance == null || GameManager.Instance.currentEnvironment == null)
+        {
+            return false;
+        }
+
+        WorldEnvironmentIds environment = GameManager.Instance.currentEnvironment.id;
+        if (!CanUseLiveResume(environment))
+        {
+            return false;
+        }
+
+        int level = GameManager.Instance.currentLevelIndex;
+        if (level < 0)
+        {
+            return false;
+        }
+
+        data.RESUME_ENVIRONMENT = environment;
+        data.RESUME_LEVEL_INDEX = level;
+        return true;
+    }
+
     private static SaveEntry CopySnapshot(string sourcePath, int slot, SaveKind kind, string name,
         SulfurSaveState data, out string error, DateTime? created = null, bool trimAuto = true,
-        bool promotedFromAuto = false, string tag = null)
+        bool promotedFromAuto = false, string tag = null, bool rewriteData = false)
     {
         error = null;
         EnsureFolders();
@@ -824,6 +886,10 @@ internal static class SaveCatalog
         }
 
         CopyAtomic(sourcePath, destination);
+        if (rewriteData)
+        {
+            WriteCompressedSave(destination, data);
+        }
         try
         {
             // File.Copy keeps the source timestamp. Give the snapshot its own
@@ -1303,6 +1369,36 @@ internal static class SaveCatalog
             }
         }
         throw last ?? new IOException("Could not copy " + source);
+    }
+
+    private static void WriteCompressedSave(string path, SulfurSaveState data)
+    {
+        byte[] bytes = SulfurSaveState.Compress(data);
+        if (bytes == null || bytes.Length == 0)
+        {
+            throw new IOException("Could not encode save data.");
+        }
+
+        string temp = path + ".sm.tmp";
+        try
+        {
+            File.WriteAllBytes(temp, bytes);
+            if (File.Exists(path))
+            {
+                File.Replace(temp, path, null);
+            }
+            else
+            {
+                File.Move(temp, path);
+            }
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                try { File.Delete(temp); } catch { }
+            }
+        }
     }
 
     internal static void CopyAtomic(string source, string destination)

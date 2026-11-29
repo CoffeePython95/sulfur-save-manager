@@ -64,7 +64,10 @@ From this repository you can build and install with:
   main menu is not shown during the transition.
 - **Create Save** makes a permanent save from the current run. Permanent
   saves are unlimited. New manual and automatic saves use the same area and
-  stage name the game shows on its save cards (for example `Caves III`).
+  stage name the game shows on its save cards (for example `Caves III`). If the
+  game's current save only has a Church/None resume point, a manual snapshot
+  records the live area and level instead, so it loads where it was created
+  (at the start of that level).
 - Hover a save name to make it an editable white field, then click and type
   directly. The new name is stored when you click away or press Enter, and
   `Esc` cancels the edit; there is no separate rename/confirm button. Game-slot
