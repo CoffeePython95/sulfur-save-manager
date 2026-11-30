@@ -39,6 +39,18 @@ internal static class MainMenuButtonPatch
     }
 }
 
+[HarmonyPatch(typeof(GameManager), nameof(GameManager.SaveAndExitFromTransition))]
+internal static class TransitionExitBackupPatch
+{
+    private static void Prefix()
+    {
+        if (Plugin.Enabled.Value && SaveManagerController.Instance != null)
+        {
+            SaveManagerController.Instance.OnTransitionExit();
+        }
+    }
+}
+
 [HarmonyPatch(typeof(SulfurSaveState), nameof(SulfurSaveState.DeleteSlotData))]
 internal static class DeleteSlotCleansModDataPatch
 {

@@ -237,6 +237,16 @@ internal sealed class AutoBackupService
 
     internal bool BackupNow(int slot)
     {
+        return BackupNowInternal(slot, ignoreSuppression: false);
+    }
+
+    internal bool BackupNowForced(int slot)
+    {
+        return BackupNowInternal(slot, ignoreSuppression: true);
+    }
+
+    private bool BackupNowInternal(int slot, bool ignoreSuppression)
+    {
         if (!Plugin.AutoBackupEnabled.Value || slot <= 0)
         {
             return false;
@@ -248,12 +258,12 @@ internal sealed class AutoBackupService
             return false;
         }
 
-        return TryBackup(slot, path);
+        return TryBackup(slot, path, ignoreSuppression);
     }
 
-    private bool TryBackup(int slot, string path)
+    private bool TryBackup(int slot, string path, bool ignoreSuppression)
     {
-        if (AutosSuppressed(slot))
+        if (!ignoreSuppression && AutosSuppressed(slot))
         {
             return false;
         }

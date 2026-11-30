@@ -211,6 +211,35 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
     }
 
+    internal void OnTransitionExit()
+    {
+        if (auto == null || GameManager.Instance == null ||
+            !GameManager.Instance.awaitingStartLevel ||
+            !GameManager.Instance.CanSaveAndExitOnTransition())
+        {
+            return;
+        }
+
+        try
+        {
+            if (SulfurSaveState.active != null)
+            {
+                SulfurSaveState.WriteActiveToDisk();
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning("Could not write the transition save before backup: " + ex.Message);
+        }
+
+        int slot = SaveCatalog.CurrentSlotOrLast();
+        bool created = auto.BackupNowForced(slot);
+        auto.SuppressForLoad(slot, 10f);
+        Plugin.Log.LogInfo(created
+            ? "Backed up the transition exit save for slot " + slot + "."
+            : "Transition exit backup skipped; the save is already stored.");
+    }
+
     internal void OnSlotDeleted(int slot)
     {
         if (auto != null)
