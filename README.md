@@ -86,8 +86,8 @@ From this repository you can build and install with:
   created manually moves that save to the trash folder. Automatic backups
   themselves have no delete control and are trimmed automatically.
 - Load buttons are larger, outlined, and inset from the right side of the bar.
-- Existing saves using the old default names are migrated to location names
-  when they are first listed; custom names are left alone.
+- Existing saves using old default names are migrated to the game's
+  area/stage names when they are first listed; custom names are left alone.
 - **Load** on a slot row loads the current game save. **Load** on a sub-row
   loads that manual/auto snapshot. Load buttons are larger for easier use.
   From inside a run the manager saves first, then reloads the selected slot;
@@ -122,7 +122,7 @@ Mod files:
 | General | Enabled | true | Enable the plugin. |
 | General | ToggleKey | F8 | Key that opens the window. |
 | General | Notify | true | Show small in-game save notifications. |
-| AutoBackup | Enabled | true | Snapshot the save when the game writes it. |
+| AutoBackup | Enabled | true | Enable stage-start and Church-entry backups. |
 | AutoBackup | MaxAuto | 25 | Automatic snapshots kept in total (0 = unlimited). |
 | QuitToMenu | PreserveRun | true | Keep the run/inventory when quitting to the menu. |
 
