@@ -39,6 +39,20 @@ internal static class MainMenuButtonPatch
     }
 }
 
+[HarmonyPatch(typeof(GameManager), nameof(GameManager.GoToChurchHub))]
+internal static class ChurchEntryBackupPatch
+{
+    private static void Prefix(LoadingMode loadingMode)
+    {
+        if (loadingMode != LoadingMode.Menu &&
+            Plugin.Enabled.Value &&
+            SaveManagerController.Instance != null)
+        {
+            SaveManagerController.Instance.OnChurchEntry();
+        }
+    }
+}
+
 [HarmonyPatch(typeof(GameManager), nameof(GameManager.SetAwaitBeforeStartLevel))]
 internal static class LevelStartBackupPatch
 {

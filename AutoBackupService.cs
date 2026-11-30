@@ -167,6 +167,51 @@ internal sealed class AutoBackupService
         return BackupNowInternal(slot, ignoreSuppression: true, tag);
     }
 
+    internal bool BackupChurchEntryForced(int slot)
+    {
+        if (!Plugin.AutoBackupEnabled.Value || slot <= 0)
+        {
+            return false;
+        }
+
+        string path = SulfurSaveState.GetSlotFilePath(slot);
+        if (!File.Exists(path) ||
+            !SaveCatalog.TryReadSave(path, out SulfurSaveState data, out _))
+        {
+            return false;
+        }
+
+        if (!SaveCatalog.IsChurchEnvironmentNow(data) &&
+            !string.Equals(SaveCatalog.GameLocationName(data), "Church",
+                StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        SaveEntry entry = SaveCatalog.CreateAuto(path, slot, data, out string error,
+            "Church", SaveCatalog.StageStartTag);
+        if (entry == null)
+        {
+            Plugin.Log.LogWarning("Church entry autosave failed for slot " + slot + ": " + error);
+            return false;
+        }
+
+        // Keep a single normal-entry Church snapshot.
+        foreach (SaveEntry old in SaveCatalog.GetAuto())
+        {
+            if (old.Slot == slot &&
+                string.Equals(old.Name, "Church", StringComparison.Ordinal) &&
+                string.Equals(old.Tag, SaveCatalog.StageStartTag, StringComparison.Ordinal) &&
+                !string.Equals(old.FilePath, entry.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                SaveCatalog.MoveToTrash(old, out _);
+            }
+        }
+
+        OnSnapshotCreated(slot, entry);
+        return true;
+    }
+
     private bool BackupNowInternal(int slot, bool ignoreSuppression, string tag = null)
     {
         if (!Plugin.AutoBackupEnabled.Value || slot <= 0)

@@ -37,6 +37,9 @@ internal sealed class SaveManagerController : MonoBehaviour
     private TextMeshProUGUI loadingOverlayText;
     private bool overlayActive;
     private float overlayShownAt;
+    private bool churchEntryPending;
+    private float churchEntryPendingAt;
+    private float nextChurchEntryAttempt;
 
     internal bool IsOpen => open;
     internal bool ShouldIgnoreEscape => ui != null && ui.ShouldIgnoreEscape;
@@ -91,6 +94,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         HandleHotkey();
         HandleEscape();
         HandlePendingLoad();
+        HandleChurchEntryBackup();
         if (overlayActive && Time.realtimeSinceStartup - overlayShownAt > 20f)
         {
             HideLoadingOverlay();
@@ -211,14 +215,61 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
     }
 
+    internal void OnChurchEntry()
+    {
+        churchEntryPending = true;
+        churchEntryPendingAt = Time.realtimeSinceStartup;
+        nextChurchEntryAttempt = Time.realtimeSinceStartup + 2f;
+    }
+
+    private void HandleChurchEntryBackup()
+    {
+        if (!churchEntryPending)
+        {
+            return;
+        }
+
+        float now = Time.realtimeSinceStartup;
+        if (now - churchEntryPendingAt > 20f)
+        {
+            churchEntryPending = false;
+            return;
+        }
+
+        if (now < nextChurchEntryAttempt ||
+            !IsInGame() ||
+            !SaveCatalog.IsCurrentLocationChurch())
+        {
+            return;
+        }
+
+        nextChurchEntryAttempt = now + 1f;
+        int slot = SaveCatalog.CurrentSlotOrLast();
+        if (auto != null && auto.BackupChurchEntryForced(slot))
+        {
+            churchEntryPending = false;
+            Plugin.Log.LogInfo("Backed up the normal Church entry for slot " + slot + ".");
+        }
+    }
+
     internal void OnLevelStarted()
     {
-        if (auto == null || !Plugin.Enabled.Value || SaveCatalog.IsCurrentLocationChurch())
+        if (auto == null || !Plugin.Enabled.Value)
         {
             return;
         }
 
         int slot = SaveCatalog.CurrentSlotOrLast();
+        if (SaveCatalog.IsCurrentLocationChurch())
+        {
+            if (churchEntryPending && auto.BackupChurchEntryForced(slot))
+            {
+                churchEntryPending = false;
+                Plugin.Log.LogInfo("Backed up the normal Church entry for slot " + slot + ".");
+            }
+            return;
+        }
+
         bool created = auto.BackupNowForced(slot, SaveCatalog.StageStartTag);
         Plugin.Log.LogInfo(created
             ? "Backed up the stage-start save for slot " + slot + "."

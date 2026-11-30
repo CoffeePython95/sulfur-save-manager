@@ -217,7 +217,7 @@ internal sealed class SaveManagerUI
         }
 
         infoText.text = "Autosave: " + (Plugin.AutoBackupEnabled.Value ? "ON" : "OFF") +
-                        "  -  stage starts" +
+                        "  -  stage starts + Church entry" +
                         "  -  " + (Plugin.AutoBackupMax.Value == 0 ? "all" : Plugin.AutoBackupMax.Value.ToString()) +
                         " auto total  -  unlimited permanent  -  " + manual.Count + " permanent, " + auto.Count + " auto";
         footerText.text = "Save folder: " + SaveCatalog.RootDir;

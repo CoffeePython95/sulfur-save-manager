@@ -9,9 +9,10 @@ backups and safe loading.
   Default names match the game's own save cards, including the roman-numeral
   stage (for example `Caves III`).
 - **Automatic backups** - one snapshot is taken at the start of each stage.
-  There are no periodic in-run snapshots and no Church-hub autos, so the list
-  only grows at save boundaries. Old backups are trimmed to 25 in total;
-  permanent saves are unlimited.
+  Returning to the Church hub through a talisman, an arena victory, death, or
+  the normal route also refreshes a single **Church** entry snapshot. There
+  are no periodic in-run snapshots or other Church autos. Old backups are
+  trimmed to 25 in total; permanent saves are unlimited.
 - **Load from the menu** - a new **Load Game** entry on the main menu opens the
   save manager without starting a new run.
 - **Load from the pause menu** - a **Save Manager** button is added to the pause
@@ -74,7 +75,8 @@ From this repository you can build and install with:
   rows keep the game's own location-based naming.
 - Automatic backups have a wide white keep button on the left. Its check
   symbol appears only while hovering; click it to keep the backup permanently.
-  Backups are taken at stage boundaries, not while playing inside a stage.
+  Backups are taken at stage boundaries, not while playing inside a stage. A
+  normal entry to Church updates one **Church** row.
 - Pressed-in states are thin non-interactive strips: a thin gold strip means
   the save is permanent, and a thin pale-red strip means the remove side is
   inactive. The indicator strips touch the save bar on both sides.
