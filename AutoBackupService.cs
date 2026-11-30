@@ -34,9 +34,9 @@ internal sealed class AutoBackupService
 
         initialized = true;
         SaveCatalog.CleanupDeletedSlots();
+        SaveCatalog.CleanupLegacyAutos();
         int slot = SaveCatalog.CurrentSlotOrLast();
         SaveCatalog.MigrateLegacyNames(slot);
-        SaveCatalog.CleanupChurchAutos();
         if (Plugin.AutoBackupEnabled.Value)
         {
             SaveCatalog.TrimAutoBackups();
@@ -162,12 +162,12 @@ internal sealed class AutoBackupService
         return BackupNowInternal(slot, ignoreSuppression: false);
     }
 
-    internal bool BackupNowForced(int slot)
+    internal bool BackupNowForced(int slot, string tag = null)
     {
-        return BackupNowInternal(slot, ignoreSuppression: true);
+        return BackupNowInternal(slot, ignoreSuppression: true, tag);
     }
 
-    private bool BackupNowInternal(int slot, bool ignoreSuppression)
+    private bool BackupNowInternal(int slot, bool ignoreSuppression, string tag = null)
     {
         if (!Plugin.AutoBackupEnabled.Value || slot <= 0)
         {
@@ -180,10 +180,10 @@ internal sealed class AutoBackupService
             return false;
         }
 
-        return TryBackup(slot, path, ignoreSuppression);
+        return TryBackup(slot, path, ignoreSuppression, tag);
     }
 
-    private bool TryBackup(int slot, string path, bool ignoreSuppression)
+    private bool TryBackup(int slot, string path, bool ignoreSuppression, string tag)
     {
         if (!ignoreSuppression && AutosSuppressed(slot))
         {
@@ -227,7 +227,7 @@ internal sealed class AutoBackupService
             return false;
         }
 
-        SaveEntry entry = SaveCatalog.CreateAuto(path, slot, data, out string error);
+        SaveEntry entry = SaveCatalog.CreateAuto(path, slot, data, out string error, tag: tag);
         if (entry == null)
         {
             Plugin.Log.LogWarning("Autosave failed for slot " + slot + ": " + error);

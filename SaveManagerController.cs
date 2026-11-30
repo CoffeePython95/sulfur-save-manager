@@ -219,7 +219,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
 
         int slot = SaveCatalog.CurrentSlotOrLast();
-        bool created = auto.BackupNowForced(slot);
+        bool created = auto.BackupNowForced(slot, SaveCatalog.StageStartTag);
         Plugin.Log.LogInfo(created
             ? "Backed up the stage-start save for slot " + slot + "."
             : "Stage-start backup skipped; the save is already stored.");

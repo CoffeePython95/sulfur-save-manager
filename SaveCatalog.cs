@@ -77,6 +77,7 @@ internal static class SaveCatalog
     private const int IoRetryCount = 4;
     private const int IoRetryDelayMs = 120;
 
+    internal const string StageStartTag = "stage-start";
     internal const string ChurchEntryTag = "church-entry";
     internal const string ChurchRollingTag = "church-rolling";
     internal const string ChurchCheckpointTag = "church-checkpoint";
@@ -1197,17 +1198,11 @@ internal static class SaveCatalog
         }
     }
 
-    internal static void CleanupChurchAutos()
+    internal static void CleanupLegacyAutos()
     {
         foreach (SaveEntry entry in GetAuto())
         {
-            bool churchName = string.Equals(entry.Name, "Church", StringComparison.Ordinal) ||
-                              string.Equals(entry.Name, "Church entry", StringComparison.Ordinal) ||
-                              string.Equals(entry.Name, "Church checkpoint", StringComparison.Ordinal);
-            bool churchTag = string.Equals(entry.Tag, ChurchEntryTag, StringComparison.Ordinal) ||
-                             string.Equals(entry.Tag, ChurchRollingTag, StringComparison.Ordinal) ||
-                             string.Equals(entry.Tag, ChurchCheckpointTag, StringComparison.Ordinal);
-            if (churchName || churchTag)
+            if (!string.Equals(entry.Tag, StageStartTag, StringComparison.Ordinal))
             {
                 MoveToTrash(entry, out _);
             }
