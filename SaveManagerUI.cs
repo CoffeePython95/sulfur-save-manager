@@ -567,17 +567,7 @@ internal sealed class SaveManagerUI
             ApplyIndicatorRounding(pressedKeepImage, true);
 
             Button remove = MakeButton(row, "RemoveMark", "X", -18f, 11f, 26f, 44f,
-                delegate
-                {
-                    if (entry.PromotedFromAuto)
-                    {
-                        controller.DemoteSave(entry);
-                    }
-                    else
-                    {
-                        controller.DeleteSave(entry);
-                    }
-                },
+                delegate { controller.DeleteSave(entry); },
                 new Color(0.62f, 0.12f, 0.12f, 1f), 18f, Text);
             AnchorRight(remove.GetComponent<RectTransform>(), -18f, 0f, 26f, 44f);
             ApplyIndicatorRounding(remove.GetComponent<Image>(), false);

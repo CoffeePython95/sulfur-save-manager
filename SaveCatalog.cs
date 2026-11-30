@@ -720,57 +720,67 @@ internal static class SaveCatalog
         }
     }
 
-    internal static SaveEntry DemoteToAuto(SaveEntry entry, out string error)
+    internal static bool RestoreToAuto(SaveEntry entry, out bool discarded, out string error)
     {
+        discarded = false;
         error = null;
-        if (entry == null || entry.Kind != SaveKind.Manual || !entry.PromotedFromAuto)
+        if (entry == null || entry.Kind != SaveKind.Manual)
         {
-            error = "Only a save promoted from an automatic backup can be made automatic again.";
-            return null;
+            error = "Only permanent saves can be returned to automatic backups.";
+            return false;
         }
         if (!File.Exists(entry.FilePath))
         {
             error = "This save is no longer present.";
-            return null;
+            return false;
         }
         if (!TryReadSave(entry.FilePath, out SulfurSaveState data, out string reason))
         {
             error = "This save is damaged: " + reason;
-            return null;
+            return false;
         }
+
+        int max = Plugin.AutoBackupMax != null ? Plugin.AutoBackupMax.Value : 25;
+        List<SaveEntry> autos = GetAuto();
+        if (max > 0 && autos.Count >= max)
+        {
+            SaveEntry oldest = autos[autos.Count - 1];
+            if (entry.Created < oldest.Created)
+            {
+                if (MoveToTrash(entry, out string trashError))
+                {
+                    discarded = true;
+                    return false;
+                }
+                error = trashError;
+                return false;
+            }
+        }
+
+        SaveEntry restored = CopySnapshot(entry.FilePath, entry.Slot, SaveKind.Auto,
+            entry.Name, data, out error, entry.Created, trimAuto: false, tag: StageStartTag);
+        if (restored == null)
+        {
+            return false;
+        }
+
+        TrimAutoBackups(restored.FilePath);
 
         try
         {
-            SaveEntry demoted = CopySnapshot(entry.FilePath, entry.Slot, SaveKind.Auto, entry.Name,
-                data, out error, entry.Created, trimAuto: false, tag: entry.Tag);
-            if (demoted == null)
+            File.Delete(entry.FilePath);
+            if (File.Exists(entry.MetaPath))
             {
-                return null;
+                File.Delete(entry.MetaPath);
             }
-            TrimAutoBackups(demoted.FilePath);
-
-            try
-            {
-                File.Delete(entry.FilePath);
-                if (File.Exists(entry.MetaPath))
-                {
-                    File.Delete(entry.MetaPath);
-                }
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log.LogWarning("Could not remove demoted permanent save " + entry.FilePath + ": " + ex.Message);
-            }
-
-            Plugin.Log.LogInfo("Permanent save demoted to automatic backup: " + demoted.FilePath);
-            return demoted;
         }
         catch (Exception ex)
         {
-            error = ex.Message;
-            Plugin.Log.LogWarning("Could not demote save " + entry.FilePath + ": " + ex);
-            return null;
+            Plugin.Log.LogWarning("Could not remove the permanent copy " + entry.FilePath + ": " + ex.Message);
         }
+
+        Plugin.Log.LogInfo("Returned permanent save to automatic backups: " + restored.FilePath);
+        return true;
     }
 
     internal static string StageSnapshot(SaveEntry entry, out string error)

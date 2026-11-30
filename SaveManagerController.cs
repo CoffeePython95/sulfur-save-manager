@@ -368,17 +368,28 @@ internal sealed class SaveManagerController : MonoBehaviour
 
     internal void DeleteSave(SaveEntry entry)
     {
-        if (SaveCatalog.MoveToTrash(entry, out string error))
+        bool restored = SaveCatalog.RestoreToAuto(entry, out bool discarded, out string error);
+        if (ui != null)
         {
-            if (ui != null)
+            if (restored)
             {
-                ui.SetStatus("Moved '" + entry.Name + "' to the trash folder.", false);
-                ui.Refresh();
+                ui.SetStatus("Returned '" + entry.Name + "' to automatic backups.", false);
             }
+            else if (discarded)
+            {
+                ui.SetStatus("Discarded '" + entry.Name +
+                             "'; it is older than the automatic backups.", false);
+            }
+            else
+            {
+                ui.SetStatus(error ?? "Could not return the save to automatic backups.", true);
+            }
+            ui.Refresh();
         }
-        else if (ui != null)
+
+        if (restored)
         {
-            ui.SetStatus(error ?? "Could not delete the save.", true);
+            Notify("Save returned to automatic backups: " + entry.Name);
         }
     }
 
@@ -481,27 +492,6 @@ internal sealed class SaveManagerController : MonoBehaviour
     internal bool RenameSave(SaveEntry entry, string newName, out string error)
     {
         return SaveCatalog.RenameEntry(entry, newName, out error);
-    }
-
-    internal void DemoteSave(SaveEntry entry)
-    {
-        SaveEntry demoted = SaveCatalog.DemoteToAuto(entry, out string error);
-        if (demoted != null)
-        {
-            Notify("Save returned to automatic backups: " + demoted.Name);
-            if (ui != null)
-            {
-                ui.SetStatus("Returned '" + demoted.Name + "' to automatic backups.", false);
-                ui.Refresh();
-            }
-            return;
-        }
-
-        if (ui != null)
-        {
-            ui.SetStatus(error ?? "Could not make the save automatic again.", true);
-            ui.Refresh();
-        }
     }
 
     internal void PromoteSave(SaveEntry entry)

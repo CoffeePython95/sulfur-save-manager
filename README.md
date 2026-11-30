@@ -81,10 +81,11 @@ From this repository you can build and install with:
   the save is permanent, and a thin pale-red strip means the remove side is
   inactive. The indicator strips touch the save bar on both sides.
 - Permanent saves get a wide red remove button on the right. Its X symbol
-  appears only while hovering. Pressing it returns a save that was promoted
-  from an auto-backup to automatic status. Pressing it on a save the user
-  created manually moves that save to the trash folder. Automatic backups
-  themselves have no delete control and are trimmed automatically.
+  appears only while hovering. Pressing it returns the permanent save to
+  automatic status. If the auto list is already full and the returned save is
+  older than every existing auto, it is moved to Trash instead; otherwise the
+  oldest auto is removed to make room. Automatic backups themselves have no
+  delete control and are trimmed automatically.
 - Load buttons are larger, outlined, and inset from the right side of the bar.
 - Existing saves using old default names are migrated to the game's
   area/stage names when they are first listed; custom names are left alone.
