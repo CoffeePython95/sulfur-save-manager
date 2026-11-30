@@ -181,8 +181,7 @@ internal sealed class AutoBackupService
             return false;
         }
 
-        if (!SaveCatalog.IsChurchEnvironmentNow(data) &&
-            !string.Equals(SaveCatalog.GameLocationName(data), "Church",
+        if (!string.Equals(SaveCatalog.GameLocationName(data), "Church",
                 StringComparison.Ordinal))
         {
             return false;

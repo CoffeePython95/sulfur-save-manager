@@ -238,12 +238,28 @@ internal sealed class SaveManagerController : MonoBehaviour
 
         if (now < nextChurchEntryAttempt ||
             !IsInGame() ||
-            !SaveCatalog.IsCurrentLocationChurch())
+            !SaveCatalog.IsCurrentLocationChurch() ||
+            GameManager.Instance == null ||
+            GameManager.Instance.gameState == GameState.Loading)
         {
             return;
         }
 
         nextChurchEntryAttempt = now + 1f;
+        try
+        {
+            if (SulfurSaveState.active != null &&
+                (SulfurSaveState.active.RESUME_ENVIRONMENT == WorldEnvironmentIds.None ||
+                 SaveCatalog.IsChurchEnvironment(SulfurSaveState.active.RESUME_ENVIRONMENT)))
+            {
+                SulfurSaveState.WriteActiveToDisk();
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug("Could not write the Church entry save: " + ex.Message);
+        }
+
         int slot = SaveCatalog.CurrentSlotOrLast();
         if (auto != null && auto.BackupChurchEntryForced(slot))
         {
