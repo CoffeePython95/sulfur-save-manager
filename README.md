@@ -8,25 +8,19 @@ backups and safe loading.
 - **Manual saves** - snapshot the current run at any time, with your own name.
   Default names match the game's own save cards, including the roman-numeral
   stage (for example `Caves III`).
-- **Automatic backups** - when the game writes the active save, a copy is
-  stored in the mod's backup folder. Snapshots of the same slot are limited to
-  one every 5 minutes by default, because the game saves frequently during
-  normal play. In Church, one rolling **Church** snapshot is kept; later Church
-  saves replace it, and a separate **Church checkpoint** is added every 5
-  minutes. Moving to a different area takes an immediate transition snapshot, then the
-  normal interval resumes. Loading a save does not create a new automatic
-  backup; it suppresses snapshots for 60 seconds so the load transition cannot
-  fill the list. All of these timers and limits are tracked per save slot. Old
-  backups are trimmed to 25 in total; permanent saves are unlimited.
+- **Automatic backups** - one snapshot is taken at the start of each stage.
+  There are no periodic in-run snapshots and no Church-hub autos, so the list
+  only grows at save boundaries. Old backups are trimmed to 25 in total;
+  permanent saves are unlimited.
 - **Load from the menu** - a new **Load Game** entry on the main menu opens the
   save manager without starting a new run.
 - **Load from the pause menu** - a **Save Manager** button is added to the pause
   menu; the same window can also be opened with `F8`.
 - **Safe quit to menu** - leaving through the pause menu saves the current
   inventory and keeps the run instead of applying death consequences.
-- **Between-stage exit** - choosing to save and exit at the between-stage
-  prompt immediately backs up that transition save, even if a previous load
-  is still in its snapshot-suppression window.
+- **Between-stage prompt** - the stage-start backup happens when the prompt
+  appears, so choosing to save and exit there still leaves that save in the
+  backup list.
 - **Slot deletion** - deleting a playthrough slot through the game's own save
   selector also moves that slot's manual saves and automatic backups to the
   mod's Trash folder. Orphaned mod data for already-deleted slots is cleaned
@@ -80,9 +74,7 @@ From this repository you can build and install with:
   rows keep the game's own location-based naming.
 - Automatic backups have a wide white keep button on the left. Its check
   symbol appears only while hovering; click it to keep the backup permanently.
-  In Church, a single **Church** snapshot is replaced as the hub saves, and a
-  **Church checkpoint** is added every 5 minutes. Leaving and re-entering
-  Church keeps using the same rolling snapshot.
+  Backups are taken at stage boundaries, not while playing inside a stage.
 - Pressed-in states are thin non-interactive strips: a thin gold strip means
   the save is permanent, and a thin pale-red strip means the remove side is
   inactive. The indicator strips touch the save bar on both sides.
@@ -129,7 +121,6 @@ Mod files:
 | General | ToggleKey | F8 | Key that opens the window. |
 | General | Notify | true | Show small in-game save notifications. |
 | AutoBackup | Enabled | true | Snapshot the save when the game writes it. |
-| AutoBackup | MinIntervalMinutes | 5 | Per-slot snapshot interval and Church checkpoint interval (0 = every save, no Church checkpoints). |
 | AutoBackup | MaxAuto | 25 | Automatic snapshots kept in total (0 = unlimited). |
 | QuitToMenu | PreserveRun | true | Keep the run/inventory when quitting to the menu. |
 

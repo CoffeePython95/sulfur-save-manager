@@ -1197,30 +1197,20 @@ internal static class SaveCatalog
         }
     }
 
-    internal static void CleanupChurchEntries(int slot)
+    internal static void CleanupChurchAutos()
     {
-        List<SaveEntry> entries = GetAutoByTag(slot, ChurchEntryTag);
-        if (entries.Count == 0)
+        foreach (SaveEntry entry in GetAuto())
         {
-            return;
-        }
-
-        List<SaveEntry> rollings = GetAutoByTag(slot, ChurchRollingTag);
-        if (rollings.Count == 0)
-        {
-            // Reuse the newest entry as the single rolling Church snapshot.
-            SaveEntry keep = entries[0];
-            keep.Name = "Church";
-            keep.Tag = ChurchRollingTag;
-            if (SaveMeta(keep, ComputeHash(keep.FilePath)))
+            bool churchName = string.Equals(entry.Name, "Church", StringComparison.Ordinal) ||
+                              string.Equals(entry.Name, "Church entry", StringComparison.Ordinal) ||
+                              string.Equals(entry.Name, "Church checkpoint", StringComparison.Ordinal);
+            bool churchTag = string.Equals(entry.Tag, ChurchEntryTag, StringComparison.Ordinal) ||
+                             string.Equals(entry.Tag, ChurchRollingTag, StringComparison.Ordinal) ||
+                             string.Equals(entry.Tag, ChurchCheckpointTag, StringComparison.Ordinal);
+            if (churchName || churchTag)
             {
-                entries.RemoveAt(0);
+                MoveToTrash(entry, out _);
             }
-        }
-
-        foreach (SaveEntry entry in entries)
-        {
-            MoveToTrash(entry, out _);
         }
     }
 

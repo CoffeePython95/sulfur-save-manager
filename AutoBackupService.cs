@@ -36,10 +36,7 @@ internal sealed class AutoBackupService
         SaveCatalog.CleanupDeletedSlots();
         int slot = SaveCatalog.CurrentSlotOrLast();
         SaveCatalog.MigrateLegacyNames(slot);
-        for (int s = 1; s <= SulfurSaveState.MAX_SLOTS; s++)
-        {
-            SaveCatalog.CleanupChurchEntries(s);
-        }
+        SaveCatalog.CleanupChurchAutos();
         if (Plugin.AutoBackupEnabled.Value)
         {
             SaveCatalog.TrimAutoBackups();
@@ -137,83 +134,8 @@ internal sealed class AutoBackupService
 
     internal void RequestBackup(int slot)
     {
-        if (!Plugin.AutoBackupEnabled.Value || slot <= 0)
-        {
-            return;
-        }
-
-        // The game has just written the file. Wait for the burst of writes
-        // around a transition to finish, then take one snapshot. The earliest
-        // valid time wins so a continuous stream of writes cannot starve it.
-        bool suppressed = AutosSuppressed(slot);
-        bool church = SaveCatalog.IsCurrentLocationChurch();
-        bool known = churchActive.TryGetValue(slot, out bool wasChurch);
-        if (church && known && !wasChurch && !suppressed)
-        {
-            churchNewVisit[slot] = true;
-        }
-        if (!church)
-        {
-            churchNewVisit.Remove(slot);
-            churchNextCheckpoint.Remove(slot);
-        }
-        churchActive[slot] = church;
-        pendingChurch[slot] = church;
-
-        string location = SaveCatalog.CurrentLocationName();
-        bool leavingChurch = false;
-        if (!string.IsNullOrEmpty(location))
-        {
-            if (lastLocation.TryGetValue(slot, out string previous) &&
-                !string.Equals(previous, location, StringComparison.Ordinal))
-            {
-                leavingChurch = string.Equals(previous, "Church", StringComparison.Ordinal) &&
-                                !string.Equals(location, "Church", StringComparison.Ordinal);
-                if (leavingChurch && !suppressed)
-                {
-                    Plugin.Log.LogInfo("Leaving Church for " + location +
-                                       " on slot " + slot + "; forcing a snapshot.");
-                }
-            }
-            lastLocation[slot] = location;
-        }
-        if (leavingChurch && !suppressed)
-        {
-            forcedLocation[slot] = location;
-            forcedLocationAt[slot] = Time.realtimeSinceStartup;
-        }
-        if (forcedLocation.ContainsKey(slot) &&
-            Time.realtimeSinceStartup - forcedLocationAt[slot] > 120f)
-        {
-            forcedLocation.Remove(slot);
-            forcedLocationAt.Remove(slot);
-        }
-        if (suppressed)
-        {
-            pending.Remove(slot);
-            pendingChurch.Remove(slot);
-            pendingForced.Remove(slot);
-            return;
-        }
-
-        bool wasForced = pendingForced.TryGetValue(slot, out bool existingForce) && existingForce;
-        bool mustForce = forcedLocation.ContainsKey(slot) || wasForced;
-        pendingForced[slot] = mustForce;
-
-        float now = Time.unscaledTime;
-        float due = now + DebounceSeconds;
-        if (!church && !mustForce)
-        {
-            float wait = ThrottleWaitSeconds(slot);
-            if (wait > 0f)
-            {
-                due = Math.Max(due, now + wait);
-            }
-        }
-        if (!pending.TryGetValue(slot, out float existing) || existing > due)
-        {
-            pending[slot] = due;
-        }
+        // Periodic in-run snapshots are intentionally disabled. Autos are
+        // taken at stage boundaries by BackupNowForced.
     }
 
     private static float ThrottleWaitSeconds(int slot)
@@ -271,6 +193,13 @@ internal sealed class AutoBackupService
         if (!SaveCatalog.TryReadSave(path, out SulfurSaveState data, out string reason))
         {
             Plugin.Log.LogWarning("Autosave skipped slot " + slot + ": " + reason);
+            return false;
+        }
+
+        if (SaveCatalog.IsCurrentLocationChurch() ||
+            string.Equals(SaveCatalog.GameLocationName(data), "Church",
+                StringComparison.Ordinal))
+        {
             return false;
         }
 

@@ -39,14 +39,14 @@ internal static class MainMenuButtonPatch
     }
 }
 
-[HarmonyPatch(typeof(GameManager), nameof(GameManager.SaveAndExitFromTransition))]
-internal static class TransitionExitBackupPatch
+[HarmonyPatch(typeof(GameManager), nameof(GameManager.SetAwaitBeforeStartLevel))]
+internal static class LevelStartBackupPatch
 {
-    private static void Prefix()
+    private static void Postfix(bool state)
     {
-        if (Plugin.Enabled.Value && SaveManagerController.Instance != null)
+        if (state && Plugin.Enabled.Value && SaveManagerController.Instance != null)
         {
-            SaveManagerController.Instance.OnTransitionExit();
+            SaveManagerController.Instance.OnLevelStarted();
         }
     }
 }
