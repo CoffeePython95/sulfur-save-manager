@@ -61,8 +61,10 @@ From this repository you can build and install with:
   slot currently being played starts expanded.
 - Expanding a slot lists its manual saves and automatic backups, newest first.
   Each row is tagged with its type, slot and save time.
-- Loading a save from inside a run uses a full-screen loading cover, so the
-  main menu is not shown during the transition.
+- Loading a save goes straight to the game's own stage loading screen, with the
+  native loading art and stage title, instead of showing the main menu and its
+  spinning loading symbol. From inside a run the run is left behind, but the
+  main menu is not exposed during the transition.
 - **Create Save** makes a permanent save from the current run. Permanent
   saves are unlimited. New manual and automatic saves use the same area and
   stage name the game shows on its save cards (for example `Caves III`). If the

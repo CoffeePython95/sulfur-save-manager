@@ -1,10 +1,12 @@
 using PerfectRandom.Sulfur.Core;
+using PerfectRandom.Sulfur.Core.Audio;
+using PerfectRandom.Sulfur.Core.DataStorage;
 using PerfectRandom.Sulfur.Core.UI;
 using System;
 using System.Collections;
-using TMPro;
+using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.AddressableAssets;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
@@ -32,11 +34,9 @@ internal sealed class SaveManagerController : MonoBehaviour
     private PendingLoad pending;
     private float pendingStartedAt;
     private float nextPendingRetry;
+    private bool launching;
+    private float launchStartedAt;
     private bool subscribed;
-    private GameObject loadingOverlay;
-    private TextMeshProUGUI loadingOverlayText;
-    private bool overlayActive;
-    private float overlayShownAt;
     private bool churchEntryPending;
     private float churchEntryPendingAt;
     private float nextChurchEntryAttempt;
@@ -72,10 +72,6 @@ internal sealed class SaveManagerController : MonoBehaviour
             ui.Destroy();
             ui = null;
         }
-        if (loadingOverlay != null)
-        {
-            UnityEngine.Object.Destroy(loadingOverlay);
-        }
         if (Instance == this)
         {
             Instance = null;
@@ -95,9 +91,9 @@ internal sealed class SaveManagerController : MonoBehaviour
         HandleEscape();
         HandlePendingLoad();
         HandleChurchEntryBackup();
-        if (overlayActive && Time.realtimeSinceStartup - overlayShownAt > 20f)
+        if (launching && Time.realtimeSinceStartup - launchStartedAt > PendingLoadTimeout)
         {
-            HideLoadingOverlay();
+            launching = false;
         }
     }
 
@@ -151,7 +147,7 @@ internal sealed class SaveManagerController : MonoBehaviour
 
     internal void Open(bool focusCurrentSlot)
     {
-        if (open || pending != null || overlayActive)
+        if (open || pending != null || launching)
         {
             return;
         }
@@ -303,7 +299,6 @@ internal sealed class SaveManagerController : MonoBehaviour
         {
             string staged = pending.SourcePath;
             pending = null;
-            HideLoadingOverlay();
             SaveCatalog.DeleteStaged(staged);
         }
 
@@ -395,7 +390,7 @@ internal sealed class SaveManagerController : MonoBehaviour
 
     internal void LoadSave(SaveEntry entry)
     {
-        if (entry == null || !entry.Valid)
+        if (entry == null || !entry.Valid || launching)
         {
             return;
         }
@@ -428,7 +423,6 @@ internal sealed class SaveManagerController : MonoBehaviour
                 ? entry.Slot
                 : SaveCatalog.CurrentSlotOrLast();
             auto.SuppressForLoad(targetSlot, 300f);
-            ShowLoadingOverlay("LOADING SAVE...");
             PrepareForLeavingGame(backup: false);
             pending = new PendingLoad
             {
@@ -471,7 +465,8 @@ internal sealed class SaveManagerController : MonoBehaviour
             }
         }
 
-        if (!TryLaunchSlot(slot))
+        MenuManager menu = UnityEngine.Object.FindAnyObjectByType<MenuManager>();
+        if (menu == null)
         {
             pending = new PendingLoad
             {
@@ -482,11 +477,11 @@ internal sealed class SaveManagerController : MonoBehaviour
             pendingStartedAt = Time.realtimeSinceStartup;
             nextPendingRetry = Time.unscaledTime + 0.5f;
             CloseWindowOnly();
-            if (ui != null)
-            {
-                ui.SetStatus("Loading slot " + slot + "...", false);
-            }
+            return;
         }
+
+        CloseWindowOnly();
+        StartCoroutine(LaunchSlotRoutine(slot, entry.Name, menu, alreadyFaded: false));
     }
 
     internal bool RenameSave(SaveEntry entry, string newName, out string error)
@@ -515,20 +510,6 @@ internal sealed class SaveManagerController : MonoBehaviour
         }
     }
 
-    private bool TryLaunchSlot(int slot)
-    {
-        MenuManager menu = UnityEngine.Object.FindAnyObjectByType<MenuManager>();
-        if (menu == null)
-        {
-            return false;
-        }
-
-        CloseWindowOnly();
-        auto.SuppressForLoad(slot);
-        menu.LaunchGameForSlot(slot, newSave: false, difficulty: null, cheatsEnabled: null);
-        return true;
-    }
-
     private void HandlePendingLoad()
     {
         if (pending == null)
@@ -540,7 +521,6 @@ internal sealed class SaveManagerController : MonoBehaviour
         {
             PendingLoad abandoned = pending;
             pending = null;
-            HideLoadingOverlay();
             SaveCatalog.DeleteStaged(abandoned.SourcePath);
             Plugin.Log.LogWarning("Queued load of slot " + abandoned.TargetSlot + " timed out.");
             Notify("The save load timed out. Please try again.");
@@ -599,8 +579,8 @@ internal sealed class SaveManagerController : MonoBehaviour
             if (!loaded)
             {
                 Plugin.Log.LogWarning("Queued load failed: " + error);
-                HideLoadingOverlay();
                 Notify("Could not load save: " + error);
+                menu.FadeToBlack(state: false);
                 Open(false);
                 if (ui != null)
                 {
@@ -612,7 +592,90 @@ internal sealed class SaveManagerController : MonoBehaviour
 
         auto.SuppressForLoad(load.TargetSlot);
         Plugin.Log.LogInfo("Starting queued load of slot " + load.TargetSlot + ".");
-        menu.LaunchGameForSlot(load.TargetSlot, newSave: false, difficulty: null, cheatsEnabled: null);
+        StartCoroutine(LaunchSlotRoutine(load.TargetSlot, load.Name, menu, alreadyFaded: true));
+    }
+
+    private IEnumerator LaunchSlotRoutine(int slot, string name, MenuManager menu, bool alreadyFaded)
+    {
+        launching = true;
+        launchStartedAt = Time.realtimeSinceStartup;
+        auto.SuppressForLoad(slot, 300f);
+        PlayerProgress.illegalTransitionSave = true;
+
+        if (menu != null)
+        {
+            // The save manager has already closed; keep the menu black while
+            // the save is loaded and replace its spinner with the game's own
+            // stage loading screen.
+            menu.FadeToBlack(state: true);
+            menu.StopAllCoroutines();
+            try
+            {
+                LoadingSymbol symbol = StaticInstance<LoadingSymbol>.Instance;
+                if (symbol != null)
+                {
+                    symbol.Hide();
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogDebug("Could not hide the menu loading symbol: " + ex.Message);
+            }
+            try
+            {
+                AudioSettingsManager audio = StaticInstance<AudioSettingsManager>.Instance;
+                if (audio != null)
+                {
+                    audio.ActivateLoadingAudioMixerSnapshot();
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogDebug("Could not switch to the loading audio snapshot: " + ex.Message);
+            }
+        }
+
+        if (!alreadyFaded)
+        {
+            yield return new WaitForSecondsRealtime(0.5f);
+        }
+
+        IEnumerator<SulfurSaveState> loader = SulfurSaveState.ReadFromDisk(slot, backup: false);
+        while (loader.MoveNext())
+        {
+            yield return null;
+        }
+
+        SulfurSaveState loaded = loader.Current;
+        if (loaded == null || loaded.loadResult != LoadResults.OK)
+        {
+            string error = loaded == null ? "unknown data" : loaded.loadResult.ToString();
+            Plugin.Log.LogWarning("Could not launch slot " + slot + ": " + error);
+            Notify("Could not load save: " + error);
+            launching = false;
+            if (menu != null)
+            {
+                menu.FadeToBlack(state: false);
+            }
+            Open(false);
+            if (ui != null)
+            {
+                ui.SetStatus(error, true);
+            }
+            yield break;
+        }
+
+        // Mirror MenuManager.LaunchGameForSlotRoutine up to the scene load,
+        // but go straight to GameScene so the native stage loading screen is
+        // shown instead of the main-menu loading symbol.
+        SulfurSaveState.active = loaded;
+        SulfurSaveState.active.VERSION = SulfurSaveState.CURRENT_VERSION;
+        SulfurSaveState.EnsureActiveFileExistence();
+        SulfurSaveState.WriteActiveToDisk();
+        PlayerPrefs.SetInt("SaveSlotManager_LastSlot", slot);
+        Plugin.Log.LogInfo("Opening '" + name + "' in slot " + slot +
+                           " through the native loading screen.");
+        Addressables.LoadSceneAsync("Scenes/GameScene.unity");
     }
 
     internal bool QuitToMenuPreservingSave()
@@ -703,108 +766,10 @@ internal sealed class SaveManagerController : MonoBehaviour
             nextPendingRetry = Time.unscaledTime + 0.2f;
             Plugin.Log.LogInfo("Main menu loaded; save manager ready.");
         }
-        else if (scene.name == "GameScene" && overlayActive)
+        else if (scene.name == "GameScene")
         {
-            StartCoroutine(HideLoadingOverlayAfter(0.75f));
+            launching = false;
         }
-    }
-
-    private IEnumerator HideLoadingOverlayAfter(float delay)
-    {
-        yield return new WaitForSecondsRealtime(delay);
-        HideLoadingOverlay();
-    }
-
-    private void ShowLoadingOverlay(string message)
-    {
-        if (loadingOverlay == null)
-        {
-            BuildLoadingOverlay();
-        }
-        if (loadingOverlay == null)
-        {
-            return;
-        }
-
-        loadingOverlay.SetActive(true);
-        loadingOverlay.transform.SetAsLastSibling();
-        if (loadingOverlayText != null)
-        {
-            loadingOverlayText.text = message ?? "LOADING...";
-        }
-        overlayActive = true;
-        overlayShownAt = Time.realtimeSinceStartup;
-    }
-
-    private void HideLoadingOverlay()
-    {
-        overlayActive = false;
-        if (loadingOverlay != null)
-        {
-            loadingOverlay.SetActive(false);
-        }
-    }
-
-    private void BuildLoadingOverlay()
-    {
-        loadingOverlay = new GameObject("SulfurSaveManagerLoadingOverlay", typeof(RectTransform),
-            typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-        UnityEngine.Object.DontDestroyOnLoad(loadingOverlay);
-
-        Canvas canvas = loadingOverlay.GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 50000;
-
-        CanvasScaler scaler = loadingOverlay.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        scaler.matchWidthOrHeight = 0.5f;
-
-        GameObject black = new GameObject("Black", typeof(RectTransform), typeof(Image));
-        RectTransform blackRect = black.GetComponent<RectTransform>();
-        blackRect.SetParent(loadingOverlay.transform, false);
-        blackRect.anchorMin = Vector2.zero;
-        blackRect.anchorMax = Vector2.one;
-        blackRect.offsetMin = Vector2.zero;
-        blackRect.offsetMax = Vector2.zero;
-        Image blackImage = black.GetComponent<Image>();
-        blackImage.color = Color.black;
-        blackImage.raycastTarget = true;
-
-        GameObject textObject = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
-        RectTransform textRect = textObject.GetComponent<RectTransform>();
-        textRect.SetParent(loadingOverlay.transform, false);
-        textRect.anchorMin = Vector2.zero;
-        textRect.anchorMax = Vector2.one;
-        textRect.offsetMin = new Vector2(0f, 40f);
-        textRect.offsetMax = new Vector2(0f, -260f);
-
-        loadingOverlayText = textObject.GetComponent<TextMeshProUGUI>();
-        TMP_FontAsset font = TMP_Settings.defaultFontAsset;
-        if (font == null)
-        {
-            TMP_Text[] existing = UnityEngine.Object.FindObjectsByType<TMP_Text>(
-                FindObjectsInactive.Include, FindObjectsSortMode.None);
-            foreach (TMP_Text text in existing)
-            {
-                if (text != null && text.font != null)
-                {
-                    font = text.font;
-                    break;
-                }
-            }
-        }
-        if (font != null)
-        {
-            loadingOverlayText.font = font;
-        }
-        loadingOverlayText.fontSize = 30f;
-        loadingOverlayText.color = new Color(0.96f, 0.79f, 0.28f, 1f);
-        loadingOverlayText.alignment = TextAlignmentOptions.Center;
-        loadingOverlayText.text = "LOADING SAVE...";
-
-        loadingOverlay.SetActive(false);
     }
 
     private static bool IsInGame()
