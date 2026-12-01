@@ -708,24 +708,23 @@ internal sealed class SaveManagerController : MonoBehaviour
             {
                 GameManager.Instance.SaveInventoryData();
             }
-            else if (SulfurSaveState.active != null)
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning("Could not write the current game before leaving: " + ex.Message);
+        }
+
+        try
+        {
+            SaveCatalog.RepointActiveToLiveArea();
+            if (SulfurSaveState.active != null)
             {
                 SulfurSaveState.WriteActiveToDisk();
             }
         }
         catch (Exception ex)
         {
-            Plugin.Log.LogWarning("Could not write the current game before leaving: " + ex.Message);
-            try
-            {
-                if (SulfurSaveState.active != null)
-                {
-                    SulfurSaveState.WriteActiveToDisk();
-                }
-            }
-            catch
-            {
-            }
+            Plugin.Log.LogWarning("Could not update the current save location before leaving: " + ex.Message);
         }
 
         if (backup)

@@ -65,6 +65,11 @@ From this repository you can build and install with:
   native loading art and stage title, instead of showing the main menu and its
   spinning loading symbol. From inside a run the run is left behind, but the
   main menu is not exposed during the transition.
+- The stage you load is kept as the run's resume point, so leaving that run
+  and loading the slot again returns to the same stage instead of Church. If a
+  slot's current game save is already at Church, its summary says so and LOAD
+  uses the newest stage backup from the same run; the summary names the save
+  that LOAD will use.
 - **Create Save** makes a permanent save from the current run. Permanent
   saves are unlimited. New manual and automatic saves use the same area and
   stage name the game shows on its save cards (for example `Caves III`). If the

@@ -76,6 +76,7 @@ internal static class SaveCatalog
     private const string LegacyMetaDateFormat = "yyyy-MM-dd HH:mm:ss";
     private const int IoRetryCount = 4;
     private const int IoRetryDelayMs = 120;
+    private const float SlotFallbackMaxPlaytimeGap = 900f;
 
     internal const string StageStartTag = "stage-start";
     internal const string ChurchEntryTag = "church-entry";
@@ -257,6 +258,15 @@ internal static class SaveCatalog
 
         int endlessStage = data.ENDLESS_RESUME != null ? data.ENDLESS_RESUME.currentStage : 0;
         return GameLocationName(data.RESUME_ENVIRONMENT, data.RESUME_LEVEL_INDEX, endlessStage);
+    }
+
+    internal static string GameLocationName(SaveEntry entry)
+    {
+        if (entry == null || !TryReadSave(entry.FilePath, out SulfurSaveState data, out _))
+        {
+            return null;
+        }
+        return GameLocationName(data);
     }
 
     private static string GameLocationName(WorldEnvironmentIds environment, int levelIndex,
@@ -876,6 +886,22 @@ internal static class SaveCatalog
         return true;
     }
 
+    internal static void RepointActiveToLiveArea()
+    {
+        if (SulfurSaveState.active == null)
+        {
+            return;
+        }
+
+        if (!TryUseCurrentResume(SulfurSaveState.active))
+        {
+            return;
+        }
+
+        Plugin.Log.LogDebug("Repointed the active save to " +
+                            GameLocationName(SulfurSaveState.active) + " before leaving.");
+    }
+
     private static SaveEntry CopySnapshot(string sourcePath, int slot, SaveKind kind, string name,
         SulfurSaveState data, out string error, DateTime? created = null, bool trimAuto = true,
         bool promotedFromAuto = false, string tag = null, bool rewriteData = false)
@@ -1035,6 +1061,69 @@ internal static class SaveCatalog
     internal static bool IsChurchEnvironment(WorldEnvironmentIds environment)
     {
         return environment == WorldEnvironmentIds.ChurchHub;
+    }
+
+    internal static SaveEntry ResolveSlotLoad(SaveEntry gameSlot, List<SaveEntry> manuals,
+        List<SaveEntry> autos)
+    {
+        if (gameSlot == null || gameSlot.Kind != SaveKind.GameSlot ||
+            !IsChurchSaveEntry(gameSlot))
+        {
+            return gameSlot;
+        }
+
+        SaveEntry best = null;
+        FindStageSaveCandidate(gameSlot, manuals, ref best);
+        FindStageSaveCandidate(gameSlot, autos, ref best);
+        if (best == null)
+        {
+            return gameSlot;
+        }
+
+        Plugin.Log.LogInfo("Slot " + gameSlot.Slot + " is at Church; loading the latest stage " +
+                           "save from the same run, '" + best.Name + "', instead.");
+        return best;
+    }
+
+    private static void FindStageSaveCandidate(SaveEntry gameSlot, List<SaveEntry> entries,
+        ref SaveEntry best)
+    {
+        if (entries == null || gameSlot.GameTick <= 0)
+        {
+            return;
+        }
+
+        foreach (SaveEntry entry in entries)
+        {
+            if (entry == null || !entry.Valid || entry.GameTick != gameSlot.GameTick ||
+                IsChurchSaveEntry(entry))
+            {
+                continue;
+            }
+
+            if (gameSlot.PlayTime > 0f && entry.PlayTime > 0f &&
+                Math.Abs(gameSlot.PlayTime - entry.PlayTime) > SlotFallbackMaxPlaytimeGap)
+            {
+                continue;
+            }
+
+            if (best == null || entry.Created > best.Created)
+            {
+                best = entry;
+            }
+        }
+    }
+
+    private static bool IsChurchSaveEntry(SaveEntry entry)
+    {
+        if (entry == null || !entry.Valid ||
+            !TryReadSave(entry.FilePath, out SulfurSaveState data, out _))
+        {
+            return false;
+        }
+
+        return data.RESUME_ENVIRONMENT == WorldEnvironmentIds.None ||
+               data.RESUME_ENVIRONMENT == WorldEnvironmentIds.ChurchHub;
     }
 
     internal static bool IsChurchEnvironmentNow(SulfurSaveState data)

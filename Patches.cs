@@ -1,5 +1,6 @@
 using HarmonyLib;
 using PerfectRandom.Sulfur.Core;
+using PerfectRandom.Sulfur.Core.DataStorage;
 using PerfectRandom.Sulfur.Core.Input;
 using PerfectRandom.Sulfur.Core.UI;
 
@@ -56,6 +57,18 @@ internal static class ChurchEntryBackupPatch
 [HarmonyPatch(typeof(GameManager), nameof(GameManager.SetAwaitBeforeStartLevel))]
 internal static class LevelStartBackupPatch
 {
+    private static void Prefix(bool state)
+    {
+        // The game clears the resume point in GoToLevel, then refuses to store
+        // it again on the first stage screen after a load because this flag is
+        // still set. Clear it before CanSaveAndExitOnTransition runs so the
+        // loaded stage is written back as the resume point.
+        if (state)
+        {
+            PlayerProgress.illegalTransitionSave = false;
+        }
+    }
+
     private static void Postfix(bool state)
     {
         if (state && Plugin.Enabled.Value && SaveManagerController.Instance != null)

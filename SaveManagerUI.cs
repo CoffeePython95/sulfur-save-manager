@@ -467,28 +467,31 @@ internal sealed class SaveManagerUI
         SetRect(title.rectTransform, 44f, 10f, 430f, 30f);
         title.fontStyle = FontStyles.Bold;
 
-        string summary = BuildSlotSummary(gameSlot, manuals, autos);
+        SaveEntry loadTarget = SaveCatalog.ResolveSlotLoad(gameSlot, manuals, autos) ?? gameSlot;
+        string summary = BuildSlotSummary(gameSlot, manuals, autos, loadTarget);
         TextMeshProUGUI info = CreateText(row, "Info", summary, 15f, TextAlignmentOptions.Left, Muted);
         SetRect(info.rectTransform, 44f, 42f, 700f, 22f);
         info.overflowMode = TextOverflowModes.Ellipsis;
 
         if (gameSlot != null)
         {
-            Button load = MakeButton(row, "LoadSlot", gameSlot.Valid ? "LOAD" : "INVALID",
-                -56f, 16f, 140f, 46f, delegate { controller.LoadSave(gameSlot); },
-                gameSlot.Valid ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f),
-                18f, gameSlot.Valid ? Text : Muted);
+            bool loadable = loadTarget != null && loadTarget.Valid;
+            Button load = MakeButton(row, "LoadSlot", loadable ? "LOAD" : "INVALID",
+                -56f, 16f, 140f, 46f, delegate { controller.LoadSave(loadTarget); },
+                loadable ? new Color(0.20f, 0.36f, 0.24f, 1f) : new Color(0.22f, 0.22f, 0.22f, 1f),
+                18f, loadable ? Text : Muted);
             AnchorRight(load.GetComponent<RectTransform>(), -56f, 0f, 140f, 46f);
             Outline loadBorder = load.gameObject.AddComponent<Outline>();
             loadBorder.effectColor = new Color(0.78f, 0.78f, 0.78f, 0.55f);
             loadBorder.effectDistance = new Vector2(2f, -2f);
-            load.interactable = gameSlot.Valid;
+            load.interactable = loadable;
         }
 
         rows.Add(row.gameObject);
     }
 
-    private string BuildSlotSummary(SaveEntry gameSlot, List<SaveEntry> manuals, List<SaveEntry> autos)
+    private string BuildSlotSummary(SaveEntry gameSlot, List<SaveEntry> manuals,
+        List<SaveEntry> autos, SaveEntry loadTarget)
     {
         string backupInfo = manuals.Count + " permanent, " + autos.Count + " auto";
         if (gameSlot == null)
@@ -501,9 +504,19 @@ internal sealed class SaveManagerUI
             return "Game save is damaged  -  " + (gameSlot.Error ?? "unknown error") + "  -  " + backupInfo;
         }
 
-        return "Game save  -  " + gameSlot.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) +
-               "  -  " + gameSlot.Difficulty + "  -  " + FormatPlaytime(gameSlot.PlayTime) +
-               "  -  " + backupInfo;
+        string location = SaveCatalog.GameLocationName(gameSlot);
+        string label = string.IsNullOrEmpty(location)
+            ? "Game save"
+            : "Game save (" + location + ")";
+        string summary = label + "  -  " +
+                         gameSlot.Created.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) +
+                         "  -  " + gameSlot.Difficulty + "  -  " + FormatPlaytime(gameSlot.PlayTime) +
+                         "  -  " + backupInfo;
+        if (loadTarget != null && loadTarget != gameSlot)
+        {
+            summary += "  -  LOAD uses " + loadTarget.Name;
+        }
+        return summary;
     }
 
     private void AddEmptySubRow(int slot)
