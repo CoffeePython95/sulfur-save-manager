@@ -36,6 +36,7 @@ internal sealed class SaveManagerController : MonoBehaviour
     private float nextPendingRetry;
     private bool launching;
     private float launchStartedAt;
+    private bool suppressStageStartBackup;
     private bool subscribed;
     private bool churchEntryPending;
     private float churchEntryPendingAt;
@@ -268,6 +269,13 @@ internal sealed class SaveManagerController : MonoBehaviour
     {
         if (auto == null || !Plugin.Enabled.Value)
         {
+            return;
+        }
+
+        if (suppressStageStartBackup)
+        {
+            suppressStageStartBackup = false;
+            Plugin.Log.LogInfo("Stage-start backup skipped after loading a save.");
             return;
         }
 
@@ -673,6 +681,7 @@ internal sealed class SaveManagerController : MonoBehaviour
         SulfurSaveState.EnsureActiveFileExistence();
         SulfurSaveState.WriteActiveToDisk();
         PlayerPrefs.SetInt("SaveSlotManager_LastSlot", slot);
+        suppressStageStartBackup = true;
         Plugin.Log.LogInfo("Opening '" + name + "' in slot " + slot +
                            " through the native loading screen.");
         Addressables.LoadSceneAsync("Scenes/GameScene.unity");
@@ -762,6 +771,7 @@ internal sealed class SaveManagerController : MonoBehaviour
 
         if (scene.name == "MainMenu")
         {
+            suppressStageStartBackup = false;
             nextPendingRetry = Time.unscaledTime + 0.2f;
             Plugin.Log.LogInfo("Main menu loaded; save manager ready.");
         }
