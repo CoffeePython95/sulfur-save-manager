@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <DebugType>portable</DebugType>
 
     <GameDir Condition="'$(GameDir)' == ''">E:\SteamLibrary\steamapps\common\SULFUR</GameDir>

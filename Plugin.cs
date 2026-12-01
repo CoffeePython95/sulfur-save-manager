@@ -6,13 +6,13 @@ using UnityEngine;
 
 namespace SulfurSaveManager;
 
-[BepInPlugin(Guid, "Sulfur Save Manager", "1.1.0")]
+[BepInPlugin(Guid, "Sulfur Save Manager", "1.2.0")]
 [BepInProcess("Sulfur.exe")]
 public sealed class Plugin : BaseUnityPlugin
 {
     public const string Guid = "sulfur.save_manager";
     public const string Name = "Sulfur Save Manager";
-    public const string Version = "1.1.0";
+    public const string Version = "1.2.0";
 
     internal static ManualLogSource Log { get; private set; }
 
